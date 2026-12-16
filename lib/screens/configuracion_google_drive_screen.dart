@@ -61,7 +61,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
     } catch (e) {
       await logger.error('UI', 'Error al cargar configuración', error: e);
     } finally {
-      setState(() => _cargando = false);
+      if (mounted) setState(() => _cargando = false);
     }
   }
 
@@ -86,11 +86,13 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
         clientSecretFinal = configActual.clientSecret;
       }
 
+      final carpetaTexto = _carpetaIdController.text.trim();
       final configNueva = (configActual ?? GoogleDriveConfig()).copyWith(
         habilitado: _habilitado,
         clientId: clientIdFinal,
         clientSecret: clientSecretFinal,
-        carpetaId: _carpetaIdController.text.trim().isEmpty ? null : _carpetaIdController.text.trim(),
+        carpetaId: carpetaTexto.isEmpty ? null : carpetaTexto,
+        clearCarpetaId: carpetaTexto.isEmpty,
         subirAutomaticamente: _subirAutomaticamente,
       );
 
@@ -115,7 +117,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
         );
       }
     } finally {
-      setState(() => _guardando = false);
+      if (mounted) setState(() => _guardando = false);
     }
   }
 
@@ -130,9 +132,12 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
 
       if (_clientIdController.text.isNotEmpty) {
         clientId = _clientIdController.text.trim();
-        clientSecret = _clientSecretController.text.trim();
       } else if (configActual != null) {
         clientId = configActual.clientId;
+      }
+      if (_clientSecretController.text.isNotEmpty) {
+        clientSecret = _clientSecretController.text.trim();
+      } else if (configActual != null) {
         clientSecret = configActual.clientSecret;
       }
 
@@ -151,12 +156,17 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
 
       await logger.info('UI', 'Iniciando flujo OAuth2...');
 
-      final exito = await _driveService.iniciarFlujoOAuth(
-        clientId: clientId,
-        clientSecret: clientSecret,
-      );
+      bool exito;
+      try {
+        exito = await _driveService.iniciarFlujoOAuth(
+          clientId: clientId,
+          clientSecret: clientSecret,
+        );
+      } finally {
+        _driveService.cerrar();
+      }
 
-      setState(() => _autenticando = false);
+      if (mounted) setState(() => _autenticando = false);
 
       if (mounted) {
         if (exito) {
@@ -181,7 +191,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
       }
     } catch (e, stackTrace) {
       await logger.error('UI', 'Error al autenticar', error: e, stackTrace: stackTrace);
-      setState(() => _autenticando = false);
+      if (mounted) setState(() => _autenticando = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
@@ -217,40 +227,43 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
       ]);
 
       final driveService = GoogleDriveService();
-      final inicializado = await driveService.inicializar(config);
+      String? archivoId;
+      try {
+        final inicializado = await driveService.inicializar(config);
 
-      if (!inicializado) {
-        await logger.error('GoogleDriveTest', 'No se pudo inicializar');
-        setState(() => _probandoSubida = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✗ Error al inicializar servicio'),
-              backgroundColor: Colors.red,
-            ),
-          );
+        if (!inicializado) {
+          await logger.error('GoogleDriveTest', 'No se pudo inicializar');
+          if (mounted) setState(() => _probandoSubida = false);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('✗ Error al inicializar servicio'),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+          return;
         }
-        return;
+
+        // Crear estructura de prueba: Test/[Fecha]
+        final ahora = DateTime.now();
+        final anio = ahora.year.toString();
+        final mes = DateFormat('MM_MMMM', 'es_ES').format(ahora);
+        final rutaSubcarpetas = 'Test/$anio/$mes';
+
+        await logger.info('GoogleDriveTest', 'Probando estructura: $rutaSubcarpetas');
+
+        archivoId = await driveService.subirPDF(
+          pdfBytes: pdfPrueba,
+          nombreArchivo: 'test_oauth2_${DateTime.now().millisecondsSinceEpoch}.pdf',
+          carpetaId: config.carpetaId,
+          rutaSubcarpetas: rutaSubcarpetas,
+        );
+      } finally {
+        driveService.cerrar();
       }
 
-      // Crear estructura de prueba: Test/[Fecha]
-      final ahora = DateTime.now();
-      final anio = ahora.year.toString();
-      final mes = DateFormat('MM_MMMM', 'es_ES').format(ahora);
-      final rutaSubcarpetas = 'Test/$anio/$mes';
-
-      await logger.info('GoogleDriveTest', 'Probando estructura: $rutaSubcarpetas');
-
-      final archivoId = await driveService.subirPDF(
-        pdfBytes: pdfPrueba,
-        nombreArchivo: 'test_oauth2_${DateTime.now().millisecondsSinceEpoch}.pdf',
-        carpetaId: config.carpetaId,
-        rutaSubcarpetas: rutaSubcarpetas,
-      );
-
-      driveService.cerrar();
-
-      setState(() => _probandoSubida = false);
+      if (mounted) setState(() => _probandoSubida = false);
 
       if (archivoId != null) {
         await logger.info('GoogleDriveTest', '========== PRUEBA EXITOSA ==========');

@@ -23,7 +23,6 @@ class GoogleDriveService {
   }) async {
     try {
       await logger.info('GoogleDrive', '========== INICIANDO FLUJO OAUTH2 ==========');
-      await logger.info('GoogleDrive', 'Client ID: $clientId');
 
       // Crear credenciales de cliente
       final credentials = ClientId(clientId, clientSecret);
@@ -38,12 +37,12 @@ class GoogleDriveService {
 
       // Función para abrir el navegador
       void prompt(String url) async {
-        await logger.info('GoogleDrive', 'Abriendo navegador en: $url');
+        await logger.info('GoogleDrive', 'Abriendo navegador para autorización OAuth2');
         final uri = Uri.parse(url);
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         } else {
-          await logger.error('GoogleDrive', 'No se pudo abrir el navegador. URL: $url');
+          await logger.error('GoogleDrive', 'No se pudo abrir el navegador');
         }
       }
 
@@ -191,7 +190,7 @@ class GoogleDriveService {
 
           if (carpetaFinal == null) {
             await logger.error('GoogleDrive', 'No se pudo crear la carpeta: $nombreCarpeta');
-            break;
+            return null;
           }
         }
       }
@@ -285,8 +284,12 @@ class GoogleDriveService {
         return null;
       }
 
-      // Construir query
-      String query = "mimeType='application/vnd.google-apps.folder' and name='$nombreCarpeta' and trashed=false";
+      // Construir query escapando comillas y barra invertida
+      final nombreSeguro = nombreCarpeta
+          .replaceAll(r'\', r'\\')
+          .replaceAll("'", r"\'");
+      String query =
+          "mimeType='application/vnd.google-apps.folder' and name='$nombreSeguro' and trashed=false";
 
       if (parentId != null && parentId.isNotEmpty) {
         query += " and '$parentId' in parents";
@@ -340,8 +343,13 @@ class GoogleDriveService {
 
   /// Cierra el cliente de autenticación
   void cerrar() {
-    _credentialSubscription?.cancel();
-    _authClient?.close();
+    try {
+      _credentialSubscription?.cancel();
+    } catch (_) {}
+    try {
+      _authClient?.close();
+    } catch (_) {}
+    _credentialSubscription = null;
     _driveApi = null;
     _authClient = null;
   }

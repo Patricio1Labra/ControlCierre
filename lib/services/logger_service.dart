@@ -19,8 +19,19 @@ class LoggerService {
   static const int maxLogFiles = 5; // Mantener máximo 5 archivos de log
 
   File? _currentLogFile;
+  DateTime? _lastRotationCheck;
+  Future<void> _writeQueue = Future.value();
   final _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss.SSS');
   final _fileNameFormat = DateFormat('yyyy-MM-dd');
+
+  String _sanitize(String message) {
+    return message
+        .replaceAll(
+            RegExp(r'(client_id|client_secret|access_token|refresh_token|code)=([^&\s]+)'),
+            r'$1=***')
+        .replaceAll(RegExp(r'(Client ID:\s*)\S+'), r'$1***')
+        .replaceAll(RegExp(r'\b\d{1,2}\.?\d{3}\.?\d{3}-?[0-9kK]\b'), '***');
+  }
 
   /// Inicializa el servicio de logging
   Future<void> initialize() async {
@@ -118,7 +129,8 @@ class LoggerService {
     final levelStr = level.toString().split('.').last.toUpperCase().padRight(8);
     final tagStr = '[$tag]'.padRight(30);
 
-    final logMessage = StringBuffer('$timestamp $levelStr $tagStr $message');
+    final logMessage =
+        StringBuffer('$timestamp $levelStr $tagStr ${_sanitize(message)}');
 
     if (error != null) {
       logMessage.write('\nError: $error');
@@ -134,16 +146,26 @@ class LoggerService {
     // ignore: avoid_print
     print(logMessage.toString().trim());
 
-    // Escribir en archivo
+    // Escribir en archivo (serializado para evitar interleaving)
+    _writeQueue = _writeQueue.then((_) => _appendLog(logMessage.toString()));
+    await _writeQueue;
+  }
+
+  Future<void> _appendLog(String message) async {
     try {
       if (_currentLogFile == null) {
         await initialize();
       }
 
       if (_currentLogFile != null) {
-        await _rotateLogsIfNeeded();
+        final now = DateTime.now();
+        if (_lastRotationCheck == null ||
+            now.difference(_lastRotationCheck!).inSeconds >= 60) {
+          _lastRotationCheck = now;
+          await _rotateLogsIfNeeded();
+        }
         await _currentLogFile!.writeAsString(
-          logMessage.toString(),
+          message,
           mode: FileMode.append,
         );
       }
@@ -177,7 +199,8 @@ class LoggerService {
 
   // Métodos de conveniencia para logging de operaciones comunes
   Future<void> logDatabaseOperation(String operation, String table, {Map<String, dynamic>? data}) async {
-    final details = data != null ? ' - Data: ${data.toString()}' : '';
+    // Solo nombres de campos: evita persistir RUT, montos y credenciales en logs
+    final details = data != null ? ' - Campos: ${data.keys.join(', ')}' : '';
     await info('Database', '$operation en tabla "$table"$details');
   }
 

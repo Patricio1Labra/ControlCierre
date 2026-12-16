@@ -35,18 +35,26 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
       _statusMessage = 'Comprobando versión...';
     });
 
-    final updateInfo = await UpdateService.checkForUpdates();
+    try {
+      final updateInfo = await UpdateService.checkForUpdates();
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (updateInfo != null) {
+      if (updateInfo != null) {
+        setState(() {
+          _checkState = UpdateCheckState.available;
+          _updateInfo = updateInfo;
+        });
+      } else {
+        setState(() {
+          _checkState = UpdateCheckState.upToDate;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _checkState = UpdateCheckState.available;
-        _updateInfo = updateInfo;
-      });
-    } else {
-      setState(() {
-        _checkState = UpdateCheckState.upToDate;
+        _checkState = UpdateCheckState.error;
+        _statusMessage = 'No se pudo verificar: $e';
       });
     }
   }
@@ -61,12 +69,16 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
                 ? Icons.system_update
                 : _checkState == UpdateCheckState.upToDate
                     ? Icons.check_circle
-                    : Icons.sync,
+                    : _checkState == UpdateCheckState.error
+                        ? Icons.error
+                        : Icons.sync,
             color: _checkState == UpdateCheckState.available
                 ? Colors.blue
                 : _checkState == UpdateCheckState.upToDate
                     ? Colors.green
-                    : Colors.blue,
+                    : _checkState == UpdateCheckState.error
+                        ? Colors.red
+                        : Colors.blue,
           ),
           const SizedBox(width: 8),
           Text(
@@ -74,7 +86,9 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
                 ? 'Actualización disponible'
                 : _checkState == UpdateCheckState.upToDate
                     ? 'Versión actual'
-                    : 'Verificando actualización...',
+                    : _checkState == UpdateCheckState.error
+                        ? 'Error de conexión'
+                        : 'Verificando actualización...',
           ),
         ],
       ),
@@ -135,6 +149,21 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
                 ),
               ],
             ],
+            if (_checkState == UpdateCheckState.error) ...[
+              const SizedBox(height: 16),
+              Text(
+                _statusMessage,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: ElevatedButton.icon(
+                  onPressed: _checkForUpdates,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar'),
+                ),
+              ),
+            ],
             if (_checkState == UpdateCheckState.upToDate) ...[
               const SizedBox(height: 16),
               const Center(
@@ -175,6 +204,7 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
           ),
         ],
         if (_checkState == UpdateCheckState.upToDate ||
+            _checkState == UpdateCheckState.error ||
             (_checkState == UpdateCheckState.available && _isDownloading))
           TextButton(
             onPressed:
@@ -201,10 +231,13 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
       final updateFile = await UpdateService.downloadUpdate(
         _updateInfo!.downloadUrl,
         (progress) {
-          setState(() {
-            _downloadProgress = progress;
-          });
+          if (mounted) {
+            setState(() {
+              _downloadProgress = progress;
+            });
+          }
         },
+        expectedSha256: _updateInfo!.sha256,
       );
 
       if (updateFile == null) {
@@ -226,8 +259,10 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
       if (!mounted) return;
 
       if (success) {
-        Navigator.of(context).pop(true);
-        ScaffoldMessenger.of(context).showSnackBar(
+        final navigator = Navigator.of(context);
+        final messenger = ScaffoldMessenger.of(context);
+        navigator.pop(true);
+        messenger.showSnackBar(
           const SnackBar(
             content: Text(
                 'Actualizando... La aplicación se cerrará automáticamente'),
@@ -265,6 +300,7 @@ enum UpdateCheckState {
   checking,
   available,
   upToDate,
+  error,
 }
 
 Future<bool?> showManualUpdateDialog(BuildContext context) {

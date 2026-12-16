@@ -59,6 +59,7 @@ class GoogleDriveConfig {
     String? refreshToken,
     int? tokenExpiry,
     String? carpetaId,
+    bool clearCarpetaId = false,
     bool? subirAutomaticamente,
   }) {
     return GoogleDriveConfig(
@@ -69,7 +70,7 @@ class GoogleDriveConfig {
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       tokenExpiry: tokenExpiry ?? this.tokenExpiry,
-      carpetaId: carpetaId ?? this.carpetaId,
+      carpetaId: clearCarpetaId ? null : (carpetaId ?? this.carpetaId),
       subirAutomaticamente: subirAutomaticamente ?? this.subirAutomaticamente,
     );
   }

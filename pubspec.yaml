@@ -42,6 +42,7 @@ dependencies:
 
   # HTTP para verificar actualizaciones
   http: ^1.1.0
+  crypto: ^3.0.3
 
   # Lanzar URLs
   url_launcher: ^6.2.1

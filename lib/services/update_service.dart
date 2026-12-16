@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:archive/archive.dart';
@@ -10,77 +12,111 @@ class UpdateService {
   static const String currentVersion =
       '1.0.9'; // Debe coincidir con pubspec.yaml
 
-  /// Verifica si hay una nueva versión disponible en GitHub
+  /// Verifica si hay una nueva versión disponible en GitHub.
+  /// Lanza excepción si falla la red o la respuesta, para no confundir con "al día".
   static Future<UpdateInfo?> checkForUpdates() async {
-    try {
-      final url =
-          Uri.parse('https://api.github.com/repos/$githubRepo/releases/latest');
-      final response = await http.get(url);
+    final url =
+        Uri.parse('https://api.github.com/repos/$githubRepo/releases/latest');
+    final response = await http.get(url);
 
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        final latestVersion = data['tag_name'] as String;
-        final downloadUrl = _findWindowsZipUrl(data['assets'] as List);
-
-        if (downloadUrl != null &&
-            _isNewerVersion(latestVersion, currentVersion)) {
-          return UpdateInfo(
-            version: latestVersion,
-            downloadUrl: downloadUrl,
-            releaseNotes: data['body'] as String? ?? '',
-            publishedAt: DateTime.parse(data['published_at'] as String),
-          );
-        }
-      }
-      return null;
-    } catch (e) {
-      // Silenciosamente retornar null si hay error al verificar actualizaciones
-      return null;
+    if (response.statusCode != 200) {
+      throw Exception('GitHub respondió ${response.statusCode}');
     }
+
+    final data = json.decode(response.body);
+    final latestVersion = data['tag_name'] as String;
+    final asset = _findWindowsAsset(data['assets'] as List);
+
+    if (asset == null) return null;
+
+    final downloadUrl = asset['browser_download_url'] as String;
+    final digest = asset['digest'] as String?;
+    final sha256 = digest != null && digest.startsWith('sha256:')
+        ? digest.substring('sha256:'.length)
+        : null;
+
+    if (_isNewerVersion(latestVersion, currentVersion)) {
+      return UpdateInfo(
+        version: latestVersion,
+        downloadUrl: downloadUrl,
+        sha256: sha256,
+        releaseNotes: data['body'] as String? ?? '',
+        publishedAt: DateTime.parse(data['published_at'] as String),
+      );
+    }
+    return null;
   }
 
-  /// Busca el archivo .zip en los assets del release
-  static String? _findWindowsZipUrl(List assets) {
-    for (var asset in assets) {
-      final name = asset['name'] as String;
-      if (name.toLowerCase().endsWith('.zip') &&
-          name.toLowerCase().contains('windows')) {
-        return asset['browser_download_url'] as String;
+  /// Busca el asset .zip de Windows en el release
+  static Map<String, dynamic>? _findWindowsAsset(List assets) {
+    for (final asset in assets) {
+      final map = asset as Map<String, dynamic>;
+      final name = (map['name'] as String).toLowerCase();
+      if (name.endsWith('.zip') && name.contains('windows')) {
+        return map;
       }
     }
     return null;
   }
 
-  /// Compara versiones (formato: v1.0.0 o 1.0.0)
+  /// Compara versiones (formato: v1.0.0 o 1.0.0). Tolera tags raros.
   static bool _isNewerVersion(String latest, String current) {
-    final latestClean = latest.replaceFirst('v', '');
-    final currentClean = current.replaceFirst('v', '');
+    List<int> parse(String v) => v
+        .replaceFirst(RegExp(r'^v'), '')
+        .split(RegExp(r'[.+-]'))
+        .take(3)
+        .map((e) => int.tryParse(e) ?? 0)
+        .toList();
 
-    final latestParts = latestClean.split('.').map(int.parse).toList();
-    final currentParts = currentClean.split('.').map(int.parse).toList();
+    final latestParts = parse(latest);
+    final currentParts = parse(current);
 
     for (int i = 0; i < 3; i++) {
-      if (latestParts[i] > currentParts[i]) return true;
-      if (latestParts[i] < currentParts[i]) return false;
+      final l = i < latestParts.length ? latestParts[i] : 0;
+      final c = i < currentParts.length ? currentParts[i] : 0;
+      if (l != c) return l > c;
     }
     return false;
   }
 
-  /// Descarga el archivo ZIP de actualización
+  /// Descarga el archivo ZIP de actualización reportando progreso y verificando hash.
   static Future<File?> downloadUpdate(
-      String downloadUrl, Function(double)? onProgress) async {
+    String downloadUrl,
+    Function(double)? onProgress, {
+    String? expectedSha256,
+  }) async {
     try {
-      final response = await http.get(Uri.parse(downloadUrl));
+      final client = http.Client();
+      try {
+        final request = http.Request('GET', Uri.parse(downloadUrl));
+        final response = await client.send(request);
+        if (response.statusCode != 200) return null;
 
-      if (response.statusCode == 200) {
+        final total = response.contentLength ?? 0;
+        final bytes = <int>[];
+        await for (final chunk in response.stream) {
+          bytes.addAll(chunk);
+          if (total > 0 && onProgress != null) {
+            onProgress(bytes.length / total);
+          }
+        }
+        if (onProgress != null) onProgress(1.0);
+
+        if (expectedSha256 != null && expectedSha256.isNotEmpty) {
+          final actual = sha256.convert(bytes).toString();
+          if (actual.toLowerCase() != expectedSha256.toLowerCase()) {
+            return null;
+          }
+        }
+
         final tempDir = await getTemporaryDirectory();
         final zipFile = File('${tempDir.path}/update.zip');
-        await zipFile.writeAsBytes(response.bodyBytes);
+        await zipFile.writeAsBytes(bytes);
         return zipFile;
+      } finally {
+        client.close();
       }
-      return null;
     } catch (e) {
-      // Silenciosamente retornar null si hay error al descargar
       return null;
     }
   }
@@ -97,7 +133,7 @@ class UpdateService {
   static Future<bool> installUpdate(File zipFile) async {
     try {
       final currentExePath = Platform.resolvedExecutable;
-      final currentExeName = currentExePath.split('\\').last;
+      final currentExeName = p.basename(currentExePath);
       final currentDir = File(currentExePath).parent.path;
 
       // Extraer el ZIP a un directorio temporal
@@ -108,67 +144,65 @@ class UpdateService {
       }
       await extractDir.create(recursive: true);
 
-      // Leer y extraer el archivo ZIP
+      // Leer y extraer el archivo ZIP validando rutas (evita ZIP slip)
       final bytes = await zipFile.readAsBytes();
       final archive = ZipDecoder().decodeBytes(bytes);
 
       for (final file in archive) {
-        final filename = file.name;
+        final rawName = file.name.replaceAll('\\', '/');
+        final normalized = p.posix.normalize(rawName);
+        if (normalized.startsWith('/') ||
+            RegExp(r'^[A-Za-z]:').hasMatch(rawName) ||
+            normalized == '..' ||
+            normalized.startsWith('../') ||
+            normalized.split('/').contains('..')) {
+          throw const FormatException('Ruta insegura en el ZIP');
+        }
+        final outputPath = p.join(extractDir.path, normalized);
+        if (!p.isWithin(extractDir.path, outputPath) &&
+            outputPath != extractDir.path) {
+          throw const FormatException('Ruta fuera del directorio de extracción');
+        }
         if (file.isFile) {
           final data = file.content as List<int>;
-          final outputFile = File('${extractDir.path}/$filename');
+          final outputFile = File(outputPath);
           await outputFile.create(recursive: true);
           await outputFile.writeAsBytes(data);
         } else {
-          await Directory('${extractDir.path}/$filename')
-              .create(recursive: true);
+          await Directory(outputPath).create(recursive: true);
         }
       }
 
-      // Crear un script batch para:
-      // 1. Cerrar la app
-      // 2. Eliminar archivos viejos (exe, dlls, carpeta data)
-      // 3. Copiar nuevos archivos
-      // 4. Reiniciar la app
+      // Batch: respalda el exe, copia sin borrar data y restaura si falla
       final batchScript = '''
 @echo off
 echo Actualizando Control de Cierre...
 
-REM Esperar un momento
 timeout /t 1 /nobreak > nul
-
-REM Forzar el cierre de la aplicación
 taskkill /F /IM "$currentExeName" 2>nul
-
-REM Esperar a que el proceso termine completamente
 timeout /t 2 /nobreak > nul
 
-REM Eliminar archivos viejos
-del /f /q "$currentDir\\*.exe" 2>nul
-del /f /q "$currentDir\\*.dll" 2>nul
-rd /s /q "$currentDir\\data" 2>nul
+if exist "$currentExePath" copy /Y "$currentExePath" "$currentExePath.bak" >nul
 
-REM Copiar nuevos archivos desde el directorio extraído
 xcopy /E /Y /I "${extractDir.path}\\*" "$currentDir\\"
+if errorlevel 1 (
+  if exist "$currentExePath.bak" move /Y "$currentExePath.bak" "$currentExePath" >nul
+  start "" "$currentExePath"
+  exit /b 1
+)
 
-REM Iniciar la aplicación actualizada
+del /f /q "$currentExePath.bak" 2>nul
 start "" "$currentExePath"
 
-REM Esperar un poco antes de limpiar
 timeout /t 2 /nobreak > nul
-
-REM Limpiar archivos temporales
 rd /s /q "${extractDir.path}" 2>nul
 del /f /q "${zipFile.path}" 2>nul
-
-REM Eliminar este script
 del "%~f0"
 ''';
 
       final batchFile = File('${tempDir.path}/update.bat');
       await batchFile.writeAsString(batchScript);
 
-      // Ejecutar el script en segundo plano (se encargará de cerrar la app)
       await Process.start(
         'cmd.exe',
         ['/c', batchFile.path],
@@ -176,10 +210,8 @@ del "%~f0"
         workingDirectory: currentDir,
       );
 
-      // El batch se encargará de cerrar la aplicación, solo retornamos true
       return true;
     } catch (e) {
-      // Silenciosamente retornar false si hay error al instalar
       return false;
     }
   }
@@ -188,12 +220,14 @@ del "%~f0"
 class UpdateInfo {
   final String version;
   final String downloadUrl;
+  final String? sha256;
   final String releaseNotes;
   final DateTime publishedAt;
 
   UpdateInfo({
     required this.version,
     required this.downloadUrl,
+    this.sha256,
     required this.releaseNotes,
     required this.publishedAt,
   });

@@ -959,7 +959,7 @@ class DatabaseService {
       await logger.error(
           'DB', 'Error al actualizar configuración de Google Drive',
           error: e, stackTrace: stackTrace);
-      return 0;
+      rethrow;
     }
   }
 

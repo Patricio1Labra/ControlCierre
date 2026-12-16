@@ -1,56 +1,10 @@
 # Pendientes — ControlCierre
 
-Backlog de mejoras no críticas detectadas en la auditoría (puntos 11–25 + mantenibilidad).
-Los puntos críticos 1–10 ya fueron corregidos.
+Backlog de mejoras no críticas detectadas en la auditoría (puntos 17–25 + mantenibilidad).
+Los puntos 1–16 ya fueron corregidos (14 y 15 parciales).
 
 > Nota: las referencias `archivo:línea` son aproximadas respecto al estado previo a los
 > fixes; verificar la ubicación exacta al abordar cada ítem.
-
-## 2. Seguridad y actualización
-
-- [ ] **11. Actualizador vulnerable (ZIP slip + sin integridad).**
-  `lib/services/update_service.dart:115-126` extrae `file.name` directo a
-  `extractDir.path/$filename` sin validar `..` ni rutas absolutas. No verifica
-  hash/firma del ZIP descargado (`70-86`). El `.bat` (`133-166`) borra `*.exe`,
-  `*.dll` y la carpeta `data` antes de copiar, sin backup ni rollback; si falla,
-  la app queda inhabilitada. `_isNewerVersion` (`55-67`) revienta con tags no
-  `x.y.z` (cae en `catch` y devuelve null). `currentVersion` hardcodeado
-  (`10-11`) puede desincronizarse de `pubspec.yaml`.
-
-- [ ] **12. Errores de red del updater se reportan como "estás al día".**
-  `lib/services/update_service.dart:36-39` y `lib/widgets/update_dialog.dart:38`:
-  cualquier fallo devuelve `null` y la UI muestra `upToDate`. El progreso de
-  descarga (`onProgress`) se ignora por completo (`downloadUpdate`,
-  `update_service.dart:70-86`), así que la barra queda en 0.
-
-- [ ] **13. `update_dialog.dart:229-230` usa `context` después de `pop()`**
-  (contexto desactivado) → posible excepción al mostrar el snackbar.
-
-- [ ] **14. Credenciales de Google Drive en texto plano y logueadas.**
-  `client_secret`, `access_token` y `refresh_token` se guardan sin cifrar en
-  SQLite (`lib/models/google_drive_config.dart:29-31`);
-  `lib/services/google_drive_service.dart:26,41` loguea Client ID y la URL OAuth
-  completa en archivos de log en Documentos (`logger_service.dart`). Los logs
-  también registran RUT y montos (`database_service.dart:601-602` y similares),
-  PII persistida y exportable con `exportAllLogs`.
-
-- [ ] **15. Fuga de cliente OAuth y query sin escapar.**
-  `lib/services/google_drive_service.dart:342-347` `cerrar()` no cancela si falla
-  el flujo; `lib/screens/configuracion_google_drive_screen.dart:219-282` solo
-  cierra en el camino feliz. `buscarCarpeta`
-  (`lib/services/google_drive_service.dart:289-293`) interpola el nombre de
-  carpeta en la query de Drive sin escapar `'`: un cajero llamado `O'Brien`
-  rompe la búsqueda/creación. Si falla la creación de carpetas (`192-195`), hace
-  `break` y sube el PDF a la raíz en silencio. Solo se sube
-  `rutasGuardadas.first` (`cierre_diario_screen.dart:4259`).
-
-- [ ] **16. `updateGoogleDriveConfig` traga errores y devuelve 0**
-  (`lib/services/database_service.dart:866-871`), pero la pantalla siempre
-  muestra "✓ Configuración guardada"
-  (`lib/screens/configuracion_google_drive_screen.dart:97`). Tampoco se puede
-  borrar `carpetaId` por el `?? this.carpetaId` de
-  `GoogleDriveConfig.copyWith` (`73`); y si solo se edita el Client ID con
-  secret ya guardado, autentica con secret vacío (`131-137`).
 
 ## 3. Estado de UI y bugs de interacción
 
