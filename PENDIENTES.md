@@ -1,12 +1,14 @@
 # Pendientes — ControlCierre
 
-Backlog de mejoras no críticas detectadas en la auditoría (puntos 17–25 + mantenibilidad).
-Los puntos 1–16 ya fueron corregidos (14 y 15 parciales).
+Backlog consolidado y priorizado de la auditoría.
 
-> Nota: las referencias `archivo:línea` son aproximadas respecto al estado previo a los
-> fixes; verificar la ubicación exacta al abordar cada ítem.
+- Puntos 1–16: corregidos (14 y 15 parciales; ver residuales en P1).
+- Puntos 17–25: pendientes originales.
+- Puntos 26–50: hallazgos nuevos de la auditoría actual.
 
-## 3. Estado de UI y bugs de interacción
+> Referencias `archivo:línea` aproximadas; verificar al abordar cada ítem.
+
+## P0 — Crítico (crashes, pérdida de datos, integridad)
 
 - [ ] **17. Controllers creados en cada `build()` borran lo escrito y hacen leak.**
   Los `_buildFormulario*` de `lib/screens/cierre_diario_screen.dart:677,886,1012,1138,1240,1393,1475,1614,1737`
@@ -14,19 +16,74 @@ Los puntos 1–16 ya fueron corregidos (14 y 15 parciales).
   campos y pierde el texto digitado. Controllers de diálogos
   (`408,3209,3790-3799`) y `ScrollController` (`1912`) nunca se disponen.
 
+- [ ] **23. Auditoría no transaccional.**
+  Los cambios de documentos se escriben directo a DB, pero las correcciones solo
+  al pulsar Guardar (`editar_cierre_screen.dart:219,247,1092`); salir sin guardar
+  deja datos modificados sin trazabilidad. Tras un primer guardado, las
+  comparaciones siguen contra `widget.cierre` original (`1068`), registrando
+  "antes" incorrecto. Vaciar un RUT conserva el anterior (`322`).
+
+- [ ] **26. Deadlock del logger si se loguea antes de `initialize()`.**
+  `_writeLog` encola `_appendLog` en `_writeQueue`; `_appendLog` llama
+  `initialize()` si `_currentLogFile == null`, y `initialize()` termina con
+  `await info('Logger', ...)`, que vuelve a encolar en la misma cola que está
+  esperando (`lib/services/logger_service.dart`). Se cuelga si se loguea antes de
+  inicializar o si falla la inicialización. Fix: `initialize()` no debe loguear
+  internamente, o `_appendLog` debe inicializar sin pasar por la cola.
+
+- [ ] **27. Contexto usado después de `pop()` en Configuración.**
+  En `lib/screens/cierre_diario_screen.dart` (botón “Buscar actualizaciones”,
+  ~3400) hace `Navigator.pop(context); await showManualUpdateDialog(context);`
+  con el contexto ya desactivado del diálogo. Capturar el contexto padre o
+  mostrar el diálogo después del pop con un contexto vigente.
+
+- [ ] **28. `getConfiguracionImpresion` devuelve `id == null` si la tabla está vacía.**
+  `lib/services/database_service.dart:846-863` inserta el default pero devuelve el
+  objeto local sin id; luego `updateConfiguracionImpresion` hace `WHERE id = ?`
+  con null y no actualiza. Devolver la fila insertada o asignar el id.
+
+- [ ] **29. `DatabaseService.close()` no resetea `_database`.**
+  `lib/services/database_service.dart:968-970`: tras cerrar, el getter sigue
+  devolviendo la instancia cerrada y falla en tests/reopen. Guardar referencia
+  local, cerrar y setear `_database = null` en `finally`.
+
+- [ ] **30. `ConfiguracionImpresion.copyWith` no puede limpiar `impresoraNombre`.**
+  `lib/models/configuracion_impresion.dart:69` usa
+  `impresoraNombre ?? this.impresoraNombre`, pero
+  `configuracion_impresion_screen.dart:101` pasa `null` al elegir “impresora por
+  defecto”; queda el nombre viejo en DB. Agregar `clearImpresoraNombre` como en
+  `GoogleDriveConfig`.
+
+- [ ] **31. Don José pierde el tipo si el número queda vacío.**
+  `lib/screens/editar_cierre_screen.dart` (~620-690): al editar sin número,
+  `numeroGuardado` queda null y se pierde `'Boleta'`/`'Factura'`. Persistir el
+  tipo aunque no haya número.
+
+- [ ] **32. `Tarjeta.fromMap` castea `map['monto'] as double`.**
+  `lib/models/tarjeta.dart:33`: SQLite puede devolver `int` para montos enteros
+  → crash. Usar `as num` + `toDouble()` como el resto de los modelos.
+
+- [ ] **33. Totales de tarjetas inconsistentes en PDF y térmico.**
+  `lib/services/pdf_service.dart` (~149-154, 205-206, 371-376) y
+  `thermal_print_service.dart` (~193-204): el total general usa `totalTarjetas`
+  (incluye tarjetas individuales), pero la sección visible muestra
+  `cierre.tarjetas`/`tarjetasPago`. Con tarjetas individuales el resumen no cuadra.
+
+## P1 — Alto (seguridad, actualizador, UI que engaña o pierde estado)
+
 - [ ] **18. `setState` tras `await` sin `mounted`.**
-  `lib/screens/cierre_diario_screen.dart:356,397,460,507` y en
+  `cierre_diario_screen.dart:356,397,460,507` y en
   historial/configuración/edición (`historial_cierres_screen.dart:60,65`;
   `configuracion_impresion_screen.dart:38,48,...`;
-  `editar_cierre_screen.dart:119,133`; Google Drive `64,118,148,...`). La app
-  dispara `_cargarPreferencias()` y `_cargarCierreActual()` en paralelo en
-  `initState` (`336-338`).
+  `editar_cierre_screen.dart:119,133`; Google Drive `64,118,148,...`).
+  Además `initState` dispara `_cargarPreferencias()` y `_cargarCierreActual()`
+  en paralelo (`336-338`).
 
-- [ ] **19. Carrera al cargar impresora.**
-  `lib/screens/configuracion_impresion_screen.dart:29` lanza `_configuracion` y
+- [ ] **19. Carrera al cargar impresora y configuración duplicada.**
+  `configuracion_impresion_screen.dart:29` lanza `_configuracion` y
   `_cargarImpresoras()` en paralelo; la segunda lee `impresoraNombre` aún nulo y
   selecciona `impresoras.first`, sobrescribiendo la configurada al guardar.
-  Además el selector de impresora del diálogo de cierre guarda en Prefs
+  Además el selector del diálogo de cierre guarda en Prefs
   (`cierre_diario_screen.dart:3559,3751`) pero la impresión directa lee de la DB
   (`4013`), configuración muerta.
 
@@ -42,20 +99,12 @@ Los puntos 1–16 ya fueron corregidos (14 y 15 parciales).
   `EditarCierreScreen` nunca hace `Navigator.pop(true)` y
   `historial_cierres_screen.dart:105` solo recarga si `resultado == true`.
 
-- [ ] **23. Auditoría no transaccional.**
-  Los cambios de documentos se escriben directo a DB, pero las correcciones solo
-  al pulsar Guardar (`editar_cierre_screen.dart:219,247,1092`); salir sin guardar
-  deja datos modificados sin trazabilidad. Tras un primer guardado, las
-  comparaciones siguen contra `widget.cierre` original (`1068`), registrando
-  "antes" incorrecto. Vaciar un RUT conserva el anterior (`322`).
-
 - [ ] **24. Resultado de impresión ignorado.**
   `Printing.layoutPdf` devuelve `Future<bool>` y no se comprueba
   (`cierre_diario_screen.dart:3928-3965`, `historial_cierres_screen.dart:233-241`):
   cancelar el diálogo igual loguea "enviado exitosamente" y muestra snackbar
   verde. Si falla un documento a mitad de la lista, aborta los siguientes
-  (impresión parcial, `3950/4140`). Se encolan documentos PDF vacíos si no hay
-  facturas (`thermal_print_service.dart:330-332,884,898`).
+  (impresión parcial, `3950/4140`).
 
 - [ ] **25. Mensajes de éxito falsos.**
   Fallo de Drive solo se loguea pero el snackbar sale verde
@@ -63,56 +112,136 @@ Los puntos 1–16 ya fueron corregidos (14 y 15 parciales).
   ubicaciones" (`pdf_service.dart:107`, `thermal_print_service.dart:972`);
   historial anuncia PDF guardado con lista vacía.
 
-## 4. Mantenibilidad y calidad
+- [ ] **34. Updater: release sin asset Windows se reporta como “al día”.**
+  `lib/services/update_service.dart:30`: `checkForUpdates()` devuelve `null` si
+  no encuentra el zip → la UI muestra “última versión”. Lanzar error/estado
+  específico. Además `_findWindowsAsset` (`55`) exige `windows` en el nombre del
+  zip; nombres alternativos no se detectan.
 
-- [ ] **Archivos monolíticos inmanejables:** `cierre_diario_screen.dart` 4487
-  líneas, `editar_cierre_screen.dart` 1951, `thermal_print_service.dart` 982.
-  Lógica de negocio, UI, DB, impresión y Drive mezcladas; `provider` está en
-  `pubspec.yaml` pero no se usa (estado en `setState`). Código de formularios y de
-  impresión duplicado 3-5 veces; la lógica repetida entre `onSubmitted` y
-  `onPressed` ya divergió (punto 21).
+- [ ] **35. Updater: verificación de integridad opcional.**
+  Si el asset de GitHub no trae `digest`, `sha256` queda null y no se verifica
+  nada (`update_service.dart:33-36,105`). Exigir digest o abortar con error claro.
 
-- [ ] **Cálculo de totales y `_formatCurrency` duplicados en PDF y térmico, con
-  divergencia latente:** el PDF muestra `cierre.tarjetas`/`tarjetasPago` pero suma
-  las tarjetas individuales (`pdf_service.dart:149-154,205-206`); `insertTarjeta`
-  no tiene ningún caller, así que esa lista siempre está vacía.
-  `Tarjeta.fromMap` castea `map['monto'] as double` (frágil frente al resto que
-  usa `as num`).
+- [ ] **36. Updater: ZIP completo en memoria.**
+  `update_service.dart:95-114` usa `bytes.addAll` y luego
+  `sha256.convert(bytes)`: pico de RAM para zips grandes. Streamear a archivo
+  temporal y usar `sha256.startChunkedConversion`.
 
-- [ ] **Lógica de negocio hardcodeada:** apertura `'150000'` por defecto
-  (`cierre_diario_screen.dart:3790`) y `cierre.efectivo - 150000` en el ticket de
-  entrega (`thermal_print_service.dart:580`), que puede imprimir negativo.
+- [ ] **37. Updater: rollback parcial del `.bat`.**
+  Solo respalda el `.exe` (`update_service.dart:185`); si `xcopy` falla a mitad,
+  quedan archivos nuevos y viejos mezclados y solo se restaura el exe. Usar
+  staging/rename o backup completo con rollback.
 
-- [ ] **Rutas de archivo con datos del usuario sin sanitizar:** `nombreCajero` se
-  concatena crudo en la ruta de carpetas (`pdf_service.dart:68,77,93`);
-  caracteres inválidos de Windows o `..` rompen la escritura o permiten escapar
-  del directorio base. El PDF se sobrescribe con nombre fijo
-  `Cierre_fecha_SesionN.pdf` (`63-65`): editar/recerrar pisa el original.
+- [ ] **38. `UpdateService.currentVersion` hardcodeado.**
+  `update_service.dart:12-13` = `'1.0.9'` vs `pubspec.yaml` `1.0.9+10`; puede
+  desincronizarse. Generar constante de build o usar `package_info_plus`.
 
-- [ ] **Un fallo en la ruta de servidor oculta el guardado local**
-  (`pdf_service.dart:83-114`, mismo `try` y `rethrow`). Un fallo en DB en varios
-  flujos se `await` sin `try/catch` (p. ej. `editar_cierre_screen.dart:219,247`,
+- [ ] **39. Sanitización incompleta en logs.**
+  `logger_service.dart`: `_sanitize` solo se aplica a `message`; `error`
+  (`Error: $error`), `logUserAction` (details) y `logSessionEvent` (cajero) no se
+  sanitizan. Errores de sqflite/http/OAuth pueden persistir PII/secretos.
+
+- [ ] **40. Drive loguea PII.**
+  `lib/services/google_drive_service.dart` registra `rutaSubcarpetas` (incluye
+  nombre del cajero), `nombreArchivo`, `nombreCarpeta` y `webViewLink`. Reducir o
+  sanitizar.
+
+- [ ] **41. Residual de 14/15: credenciales Drive en texto plano y subida parcial.**
+  `client_secret`, `access_token` y `refresh_token` siguen sin cifrar en SQLite
+  (`google_drive_config.dart:29-31`). Solo se sube `rutasGuardadas.first`
+  (`cierre_diario_screen.dart:4259`). Los logs de RUT/montos ya se redujeron en DB
+  y se sanitizan parcialmente (ver 39).
+
+## P2 — Medio (validaciones, robustez y datos)
+
+- [ ] **42. Montos 0 permitidos en ediciones.**
+  `_editarBoletaCredito`, `_editarPago` y `_editarMovimiento` en
+  `editar_cierre_screen.dart` aceptan 0; validar > 0 como en alta/factura.
+
+- [ ] **43. Filtro de fechas del historial.**
+  `historial_cierres_screen.dart:44-77`: falta guard `mounted` tras awaits;
+  `_fechaFin!.add(Duration(days:1))` con `isAfter` incluye el límite exacto de
+  la medianoche siguiente.
+
+- [ ] **44. `imprimirFacturasMixtas` sin checkbox en UI.**
+  El modelo lo soporta y `thermal_print_service.dart:878` lo usa, pero no hay
+  toggle en `_mostrarDialogoConfiguracion`. Verificar si es intencional.
+
+- [ ] **45. Rutas de archivo con datos del usuario sin sanitizar.**
+  `nombreCajero` se concatena crudo en la ruta de carpetas
+  (`pdf_service.dart:68,77,93`); caracteres inválidos de Windows o `..` rompen
+  la escritura o permiten escapar del directorio base. El PDF se sobrescribe con
+  nombre fijo `Cierre_fecha_SesionN.pdf` (`63-65`): editar/recerrar pisa el original.
+
+- [ ] **46. Fallo en ruta de servidor oculta guardado local.**
+  `pdf_service.dart:83-114` usa el mismo `try` y `rethrow`. Además varios flujos
+  hacen `await` de DB sin `try/catch` (p. ej. `editar_cierre_screen.dart:219,247`,
   `historial_cierres_screen.dart:119`).
 
-- [ ] **Logger con costo por escritura:** `_writeLog` llama
-  `_rotateLogsIfNeeded()` (stat + listado de directorio) en cada log
-  (`logger_service.dart:144`), sin cola/mutex (escrituras concurrentes pueden
-  interleaving); el logger no inicializado dispara `initialize()` desde el propio
-  `_writeLog`.
+- [ ] **47. Validación de RUT, hora y fechas laxa.**
+  Acepta `0-0` o `1-9` (`cierre_diario_screen.dart:220-258`); no valida formato
+  de hora (`99:99`) ni fechas fin < inicio en historial.
 
-- [ ] **Validación de RUT laxa:** acepta `0-0` o `1-9`
-  (`cierre_diario_screen.dart:220-258`); no hay validación de formato de hora
-  (`99:99`), ni fechas fin < inicio en historial.
+- [ ] **48. Lógica de negocio hardcodeada.**
+  Apertura `'150000'` por defecto (`cierre_diario_screen.dart:3790`) y
+  `cierre.efectivo - 150000` en el ticket de entrega
+  (`thermal_print_service.dart:580`), que puede imprimir negativo.
 
-- [ ] **Empaquetado:** metadata Windows genérica (`com.example`, título
-  `control_cierre`, `windows/runner/main.cpp:33`, `Runner.rc`), sin
-  single-instance lock (dos instancias pueden crear sesiones/DB duplicadas).
+- [ ] **49. Documentos PDF vacíos encolados.**
+  `thermal_print_service.dart:330-332,884,898` arma documentos aunque no haya
+  facturas.
 
-- [ ] **Accesibilidad:** botones de editar/eliminar de ~18 px sin padding mínimo
-  (48 dp), textos de 10-13 px, categorías distinguidas solo por color, sin
-  `Semantics`.
+- [ ] **50. `main.dart` sin manejo de errores de inicialización.**
+  Fallos de logger/DB/ffi abortan sin mensaje controlado.
 
-- [ ] **Sin tests:** única prueba es el smoke test; cero cobertura de cálculo de
-  cierres, migraciones, PDF, RUT, conteos ni flujos de guardado. Dependencias con
-  `dependency_overrides` (`archive`, `material_color_utilities`, `test_api`) que
-  conviene revisar antes de actualizar Flutter.
+## P3 — Bajo (mantenibilidad, pruebas, accesibilidad y empaquetado)
+
+- [ ] **51. Archivos monolíticos inmanejables.**
+  `cierre_diario_screen.dart` ~4230 líneas, `editar_cierre_screen.dart` ~1964,
+  `thermal_print_service.dart` ~988. Lógica de negocio, UI, DB, impresión y Drive
+  mezcladas; `provider` está en `pubspec.yaml` pero no se usa (estado en
+  `setState`). Formularios e impresión duplicados 3-5 veces.
+
+- [ ] **52. Lógica de totales y `_formatCurrency` duplicada.**
+  Duplicada entre PDF y térmico; divergencia ya visible en el punto 33. Unificar
+  en una fuente de verdad.
+
+- [ ] **53. Accesibilidad.**
+  Botones de editar/eliminar de ~18 px sin padding mínimo (48 dp), textos de
+  10-13 px, categorías distinguidas solo por color, sin `Semantics`.
+
+- [ ] **54. Empaquetado Windows.**
+  Metadata genérica (`com.example`, título `control_cierre`,
+  `windows/runner/main.cpp:33`, `Runner.rc`), sin single-instance lock (dos
+  instancias pueden crear sesiones/DB duplicadas).
+
+- [ ] **55. Cobertura de tests insuficiente.**
+  Solo smoke test y `test/pdf_service_test.dart`. Faltan tests de updater
+  (zip-slip, hash, versiones), logger (sanitización/deadlock), DB/migraciones,
+  Drive query escaping, RUT, cálculos y flujos de guardado.
+
+- [ ] **56. Issues de `flutter analyze` (ordenados: warnings primero, luego infos por archivo:línea).**
+  - `lib/screens/editar_cierre_screen.dart:269:69` — warning `dead_null_aware_expression`:
+    `??` sobre un operando que no puede ser null; quitar el `??` y el operando derecho.
+  - `lib/screens/editar_cierre_screen.dart:363:67` — warning `dead_null_aware_expression`:
+    mismo caso; quitar el `??` y el operando derecho.
+  - `lib/main.dart:2:1`, `lib/screens/cierre_diario_screen.dart:4:1`,
+    `lib/screens/configuracion_google_drive_screen.dart:2:1`,
+    `lib/screens/configuracion_impresion_screen.dart:1:1`,
+    `lib/screens/editar_cierre_screen.dart:1:1`,
+    `lib/screens/historial_cierres_screen.dart:1:1`,
+    `lib/widgets/update_dialog.dart:1:1` — `deprecated_member_use`:
+    `package:flutter/material.dart` deprecado; migrar a
+    `package:material_ui/material_ui.dart`.
+  - `lib/main.dart:37:9` — `deprecated_member_use`: `GlobalMaterialLocalizations`
+    deprecado; usar el de `package:material_ui/material_ui.dart`.
+  - `lib/main.dart:39:9` — `deprecated_member_use`: `GlobalCupertinoLocalizations`
+    deprecado; usar el de `package:cupertino_ui/cupertino_ui.dart`.
+  - `lib/screens/cierre_diario_screen.dart:3270:27` — `deprecated_member_use`:
+    `value` deprecado; usar `initialValue` en el campo de formulario.
+  - `lib/screens/editar_cierre_screen.dart:618:27` — `avoid_init_to_null`:
+    inicialización redundante a `null`; quitar el inicializador.
+
+- [ ] **57. Dependencias a revisar.**
+  `dependency_overrides` para `archive`, `material_color_utilities` y `test_api`;
+  A confirmar antes de actualizar Flutter. `provider` sin uso (ver 51).
