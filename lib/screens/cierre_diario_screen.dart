@@ -180,7 +180,8 @@ class _ClockTitleState extends State<_ClockTitle> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+    // Actualizar cada segundo para que el minuto mostrado coincida con el reloj del sistema
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -215,6 +216,27 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     return double.tryParse(
             texto.replaceAll('.', '').replaceAll(',', '').trim()) ??
         0;
+  }
+
+  bool _procesandoAlta = false;
+
+  Future<void> _runAlta(Future<void> Function() accion) async {
+    if (_procesandoAlta) return;
+    _procesandoAlta = true;
+    try {
+      await accion();
+    } finally {
+      _procesandoAlta = false;
+    }
+  }
+
+  void _mostrarErrorAlta(String mensaje) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(mensaje),
+      backgroundColor: Colors.red,
+      duration: const Duration(seconds: 2),
+    ));
   }
 
   bool _validarRut(String rut) {
@@ -403,6 +425,19 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Future<void> _crearNuevaSesion() async {
+    // Evitar sesiones abiertas paralelas que luego se pierden o quedan huérfanas
+    if (_cierreActual != null && !_cierreActual!.cerrada) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Primero debe cerrar la sesión actual'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+
     // Mostrar diálogo de confirmación con monto de apertura
 
     final aperturaCajaController = TextEditingController();
@@ -679,6 +714,45 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final montoContadoController = TextEditingController();
     final montoCreditoController = TextEditingController();
 
+    Future<void> agregar() => _runAlta(() async {
+          final numero = numeroController.text.trim();
+          final montoContado = _monto(montoContadoController.text);
+          final montoCredito = _monto(montoCreditoController.text);
+          if (numero.isEmpty) {
+            _mostrarErrorAlta('Ingrese el número de factura');
+            return;
+          }
+          if (montoContado <= 0 && montoCredito <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          if (_facturas.any((f) => f.numero == numero)) {
+            _mostrarErrorAlta('El número de factura ya existe');
+            return;
+          }
+          final factura = Factura(
+            cierreId: _cierreActual!.id!,
+            numero: numero,
+            montoContado: montoContado,
+            montoCredito: montoCredito,
+            fecha: DateTime.now(),
+          );
+          await _db.insertFactura(factura);
+          if (_modoFerreteria) {
+            final numeroFactura = int.tryParse(numero);
+            if (numeroFactura != null && numeroFactura > _ultimoNumeroFactura) {
+              setState(() {
+                _ultimoNumeroFactura = numeroFactura;
+              });
+              await PreferencesService.saveUltimoNumeroFactura(numeroFactura);
+            }
+          }
+          await _cargarDatos();
+          numeroController.clear();
+          montoContadoController.clear();
+          montoCreditoController.clear();
+        });
+
     return StatefulBuilder(
       builder: (context, setStateLocal) {
         // Si está en modo ferretería, establecer el próximo número automáticamente como sugerencia
@@ -745,129 +819,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       keyboardType: TextInputType.number,
                       inputFormatters: [PesoInputFormatter()],
                       style: const TextStyle(fontSize: 13),
-                      onSubmitted: (_) async {
-                        if (numeroController.text.isNotEmpty &&
-                            (montoContadoController.text.isNotEmpty ||
-                                montoCreditoController.text.isNotEmpty)) {
-                          // Verificar si el número ya existe
-
-                          final numeroExiste = _facturas
-                              .any((f) => f.numero == numeroController.text);
-
-                          if (numeroExiste) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('El número de factura ya existe'),
-                                backgroundColor: Colors.red,
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
-
-                            return;
-                          }
-
-                          final montoContado =
-                              _monto(montoContadoController.text);
-                          final montoCredito =
-                              _monto(montoCreditoController.text);
-
-                          final factura = Factura(
-                            cierreId: _cierreActual!.id!,
-                            numero: numeroController.text,
-                            montoContado: montoContado,
-                            montoCredito: montoCredito,
-                            fecha: DateTime.now(),
-                          );
-
-                          await _db.insertFactura(factura);
-
-                          // Actualizar el último número de factura en modo ferretería
-
-                          if (_modoFerreteria) {
-                            final numeroFactura =
-                                int.tryParse(numeroController.text);
-
-                            if (numeroFactura != null &&
-                                numeroFactura > _ultimoNumeroFactura) {
-                              setState(() {
-                                _ultimoNumeroFactura = numeroFactura;
-                              });
-
-                              await PreferencesService.saveUltimoNumeroFactura(
-                                  numeroFactura);
-                            }
-                          }
-
-                          await _cargarDatos();
-
-                          numeroController.clear();
-                          montoContadoController.clear();
-                          montoCreditoController.clear();
-                        }
-                      },
+                      onSubmitted: (_) => agregar(),
                     ),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () async {
-                          if (numeroController.text.isNotEmpty &&
-                              (montoContadoController.text.isNotEmpty ||
-                                  montoCreditoController.text.isNotEmpty)) {
-                            final numeroExiste = _facturas
-                                .any((f) => f.numero == numeroController.text);
-
-                            if (numeroExiste) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content:
-                                      Text('El número de factura ya existe'),
-                                  backgroundColor: Colors.red,
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-
-                              return;
-                            }
-
-                            final montoContado =
-                                _monto(montoContadoController.text);
-                            final montoCredito =
-                                _monto(montoCreditoController.text);
-                            final factura = Factura(
-                              cierreId: _cierreActual!.id!,
-                              numero: numeroController.text,
-                              montoContado: montoContado,
-                              montoCredito: montoCredito,
-                              fecha: DateTime.now(),
-                            );
-
-                            await _db.insertFactura(factura);
-
-                            // Actualizar el último número de factura en modo ferretería
-
-                            if (_modoFerreteria) {
-                              final numeroFactura =
-                                  int.tryParse(numeroController.text);
-
-                              if (numeroFactura != null &&
-                                  numeroFactura > _ultimoNumeroFactura) {
-                                setState(() {
-                                  _ultimoNumeroFactura = numeroFactura;
-                                });
-
-                                await PreferencesService
-                                    .saveUltimoNumeroFactura(numeroFactura);
-                              }
-                            }
-
-                            await _cargarDatos();
-
-                            numeroController.clear();
-                            montoContadoController.clear();
-                            montoCreditoController.clear();
-                          }
-                        },
+                        onPressed: agregar,
                         child: const Text('Agregar',
                             style: TextStyle(fontSize: 12)),
                       ),
@@ -886,6 +844,29 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final rutController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final rutTexto = rutController.text.trim();
+          if (rutTexto.isNotEmpty && !_validarRut(rutTexto)) {
+            _mostrarErrorAlta('RUT inválido');
+            return;
+          }
+          final boleta = BoletaCredito(
+            cierreId: _cierreActual!.id!,
+            rut: rutTexto.isEmpty ? 'N/A' : rutTexto,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertBoletaCredito(boleta);
+          await _cargarDatos();
+          rutController.clear();
+          montoController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -925,77 +906,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   textInputAction: TextInputAction.next,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (montoController.text.isNotEmpty) {
-                      if (rutController.text.isNotEmpty &&
-                          !_validarRut(rutController.text)) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('RUT inválido'),
-                            backgroundColor: Colors.red,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-
-                        return;
-                      }
-
-                      final boleta = BoletaCredito(
-                        cierreId: _cierreActual!.id!,
-                        rut: rutController.text.isEmpty
-                            ? 'N/A'
-                            : rutController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertBoletaCredito(boleta);
-
-                      await _cargarDatos();
-
-                      rutController.clear();
-
-                      montoController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        if (rutController.text.isNotEmpty &&
-                            !_validarRut(rutController.text)) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('RUT inválido'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-
-                          return;
-                        }
-
-                        final boleta = BoletaCredito(
-                          cierreId: _cierreActual!.id!,
-                          rut: rutController.text.isEmpty
-                              ? 'N/A'
-                              : rutController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertBoletaCredito(boleta);
-
-                        await _cargarDatos();
-
-                        rutController.clear();
-
-                        montoController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1012,6 +929,29 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final rutController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final rutTexto = rutController.text.trim();
+          if (rutTexto.isNotEmpty && !_validarRut(rutTexto)) {
+            _mostrarErrorAlta('RUT inválido');
+            return;
+          }
+          final pago = Pago(
+            cierreId: _cierreActual!.id!,
+            rut: rutTexto.isEmpty ? 'N/A' : rutTexto,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertPago(pago);
+          await _cargarDatos();
+          rutController.clear();
+          montoController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1051,77 +991,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   textInputAction: TextInputAction.next,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (montoController.text.isNotEmpty) {
-                      if (rutController.text.isNotEmpty &&
-                          !_validarRut(rutController.text)) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('RUT inválido'),
-                            backgroundColor: Colors.red,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-
-                        return;
-                      }
-
-                      final pago = Pago(
-                        cierreId: _cierreActual!.id!,
-                        rut: rutController.text.isEmpty
-                            ? 'N/A'
-                            : rutController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertPago(pago);
-
-                      await _cargarDatos();
-
-                      rutController.clear();
-
-                      montoController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        if (rutController.text.isNotEmpty &&
-                            !_validarRut(rutController.text)) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('RUT inválido'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-
-                          return;
-                        }
-
-                        final pago = Pago(
-                          cierreId: _cierreActual!.id!,
-                          rut: rutController.text.isEmpty
-                              ? 'N/A'
-                              : rutController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertPago(pago);
-
-                        await _cargarDatos();
-
-                        rutController.clear();
-
-                        montoController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1138,6 +1014,27 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final montoController = TextEditingController();
 
     final numeroBoletaFacturaController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: 'transferencia',
+            numero: numeroBoletaFacturaController.text.isEmpty
+                ? null
+                : numeroBoletaFacturaController.text,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          montoController.clear();
+          numeroBoletaFacturaController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1177,53 +1074,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   keyboardType: TextInputType.number,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (montoController.text.isNotEmpty) {
-                      final movimiento = MovimientoSimple(
-                        cierreId: _cierreActual!.id!,
-                        tipo: 'transferencia',
-                        numero: numeroBoletaFacturaController.text.isEmpty
-                            ? null
-                            : numeroBoletaFacturaController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertMovimiento(movimiento);
-
-                      await _cargarDatos();
-
-                      montoController.clear();
-
-                      numeroBoletaFacturaController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        final movimiento = MovimientoSimple(
-                          cierreId: _cierreActual!.id!,
-                          tipo: 'transferencia',
-                          rut: numeroBoletaFacturaController.text.isEmpty
-                              ? null
-                              : numeroBoletaFacturaController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertMovimiento(movimiento);
-
-                        await _cargarDatos();
-
-                        montoController.clear();
-
-                        numeroBoletaFacturaController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1242,6 +1099,34 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final rutController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final rutTexto = rutController.text.trim();
+          if (rutTexto.isNotEmpty && !_validarRut(rutTexto)) {
+            _mostrarErrorAlta('RUT inválido');
+            return;
+          }
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: 'cheque',
+            numero: numeroController.text.isEmpty
+                ? null
+                : numeroController.text,
+            rut: rutTexto.isEmpty ? null : rutTexto,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          numeroController.clear();
+          rutController.clear();
+          montoController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1294,89 +1179,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   textInputAction: TextInputAction.next,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (montoController.text.isNotEmpty) {
-                      if (rutController.text.isNotEmpty &&
-                          !_validarRut(rutController.text)) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('RUT inválido'),
-                            backgroundColor: Colors.red,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-
-                        return;
-                      }
-
-                      final movimiento = MovimientoSimple(
-                        cierreId: _cierreActual!.id!,
-                        tipo: 'cheque',
-                        numero: numeroController.text.isEmpty
-                            ? null
-                            : numeroController.text,
-                        rut: rutController.text.isEmpty
-                            ? null
-                            : rutController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertMovimiento(movimiento);
-
-                      await _cargarDatos();
-
-                      numeroController.clear();
-
-                      rutController.clear();
-
-                      montoController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        if (rutController.text.isNotEmpty &&
-                            !_validarRut(rutController.text)) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('RUT inválido'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-
-                          return;
-                        }
-
-                        final movimiento = MovimientoSimple(
-                          cierreId: _cierreActual!.id!,
-                          tipo: 'cheque',
-                          numero: numeroController.text.isEmpty
-                              ? null
-                              : numeroController.text,
-                          rut: rutController.text.isEmpty
-                              ? null
-                              : rutController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertMovimiento(movimiento);
-
-                        await _cargarDatos();
-
-                        numeroController.clear();
-
-                        rutController.clear();
-
-                        montoController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1392,6 +1201,25 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   Widget _buildFormularioDeposito() {
     final montoController = TextEditingController();
     final horaController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: 'deposito',
+            monto: monto,
+            fecha: DateTime.now(),
+            horaDeposito: horaController.text.isEmpty ? null : horaController.text,
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          montoController.clear();
+          horaController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1439,26 +1267,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        final movimiento = MovimientoSimple(
-                          cierreId: _cierreActual!.id!,
-                          tipo: 'deposito',
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                          horaDeposito: horaController.text.isEmpty
-                              ? null
-                              : horaController.text,
-                        );
-
-                        await _db.insertMovimiento(movimiento);
-
-                        await _cargarDatos();
-
-                        montoController.clear();
-                        horaController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1475,6 +1284,31 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final numeroController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final numero = numeroController.text;
+          if (numero.isNotEmpty &&
+              _notasCredito.any((nc) => nc.numero == numero)) {
+            _mostrarErrorAlta('El número de nota de crédito ya existe');
+            return;
+          }
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: 'nota_credito',
+            numero: numero,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          numeroController.clear();
+          montoController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1515,89 +1349,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   textInputAction: TextInputAction.next,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (montoController.text.isNotEmpty) {
-                      // Verificar si el número ya existe
-
-                      if (numeroController.text.isNotEmpty) {
-                        final numeroExiste = _notasCredito
-                            .any((nc) => nc.numero == numeroController.text);
-
-                        if (numeroExiste) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                  'El número de nota de crédito ya existe'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-
-                          return;
-                        }
-                      }
-
-                      final movimiento = MovimientoSimple(
-                        cierreId: _cierreActual!.id!,
-                        tipo: 'nota_credito',
-                        numero: numeroController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertMovimiento(movimiento);
-
-                      await _cargarDatos();
-
-                      numeroController.clear();
-
-                      montoController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (montoController.text.isNotEmpty) {
-                        // Verificar si el número ya existe
-
-                        if (numeroController.text.isNotEmpty) {
-                          final numeroExiste = _notasCredito
-                              .any((nc) => nc.numero == numeroController.text);
-
-                          if (numeroExiste) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                    'El número de nota de crédito ya existe'),
-                                backgroundColor: Colors.red,
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
-
-                            return;
-                          }
-                        }
-
-                        final movimiento = MovimientoSimple(
-                          cierreId: _cierreActual!.id!,
-                          tipo: 'nota_credito',
-                          numero: numeroController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertMovimiento(movimiento);
-
-                        await _cargarDatos();
-
-                        numeroController.clear();
-
-                        montoController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1614,6 +1372,30 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final motivoController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (motivoController.text.trim().isEmpty) {
+            _mostrarErrorAlta('Ingrese el motivo');
+            return;
+          }
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final tipo = _otrosEsIngreso ? 'otros_entrada' : 'otros_salida';
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: tipo,
+            numero: motivoController.text.trim(),
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          motivoController.clear();
+          montoController.clear();
+        });
 
     return Card(
       child: ExpansionTile(
@@ -1670,57 +1452,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   textInputAction: TextInputAction.next,
                   inputFormatters: [PesoInputFormatter()],
                   style: const TextStyle(fontSize: 13),
-                  onSubmitted: (_) async {
-                    if (motivoController.text.isNotEmpty &&
-                        montoController.text.isNotEmpty) {
-                      final tipo =
-                          _otrosEsIngreso ? 'otros_entrada' : 'otros_salida';
-
-                      final movimiento = MovimientoSimple(
-                        cierreId: _cierreActual!.id!,
-                        tipo: tipo,
-                        numero: motivoController.text,
-                        monto: _monto(montoController.text),
-                        fecha: DateTime.now(),
-                      );
-
-                      await _db.insertMovimiento(movimiento);
-
-                      await _cargarDatos();
-
-                      motivoController.clear();
-
-                      montoController.clear();
-                    }
-                  },
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () async {
-                      if (motivoController.text.isNotEmpty &&
-                          montoController.text.isNotEmpty) {
-                        final tipo =
-                            _otrosEsIngreso ? 'otros_entrada' : 'otros_salida';
-
-                        final movimiento = MovimientoSimple(
-                          cierreId: _cierreActual!.id!,
-                          tipo: tipo,
-                          numero: motivoController.text,
-                          monto: _monto(montoController.text),
-                          fecha: DateTime.now(),
-                        );
-
-                        await _db.insertMovimiento(movimiento);
-
-                        await _cargarDatos();
-
-                        motivoController.clear();
-
-                        montoController.clear();
-                      }
-                    },
+                    onPressed: agregar,
                     child:
                         const Text('Agregar', style: TextStyle(fontSize: 12)),
                   ),
@@ -1737,6 +1475,33 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final numeroController = TextEditingController();
 
     final montoController = TextEditingController();
+
+    Future<void> agregar() => _runAlta(() async {
+          final monto = _monto(montoController.text);
+          if (monto <= 0) {
+            _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          final tipoDoc = _donJoseEsBoleta ? 'Boleta' : 'Factura';
+          final numero = numeroController.text.trim();
+          final numeroFinal = numero.isEmpty ? tipoDoc : '$tipoDoc $numero';
+          if (numero.isNotEmpty &&
+              _donJose.any((d) => d.numero == numeroFinal)) {
+            _mostrarErrorAlta('El número de $tipoDoc de Don José ya existe');
+            return;
+          }
+          final movimiento = MovimientoSimple(
+            cierreId: _cierreActual!.id!,
+            tipo: 'don_jose',
+            numero: numeroFinal,
+            monto: monto,
+            fecha: DateTime.now(),
+          );
+          await _db.insertMovimiento(movimiento);
+          await _cargarDatos();
+          numeroController.clear();
+          montoController.clear();
+        });
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
@@ -1797,103 +1562,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       textInputAction: TextInputAction.next,
                       inputFormatters: [PesoInputFormatter()],
                       style: const TextStyle(fontSize: 13),
-                      onSubmitted: (_) async {
-                        if (montoController.text.isNotEmpty) {
-                          final tipoDoc =
-                              _donJoseEsBoleta ? 'Boleta' : 'Factura';
-
-                          final numeroFinal = numeroController.text.isNotEmpty
-                              ? '$tipoDoc ${numeroController.text}'
-                              : tipoDoc;
-
-                          // Verificar si el número ya existe
-
-                          if (numeroController.text.isNotEmpty) {
-                            final numeroExiste =
-                                _donJose.any((d) => d.numero == numeroFinal);
-
-                            if (numeroExiste) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                      'El número de $tipoDoc de Don José ya existe'),
-                                  backgroundColor: Colors.red,
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-
-                              return;
-                            }
-                          }
-
-                          final movimiento = MovimientoSimple(
-                            cierreId: _cierreActual!.id!,
-                            tipo: 'don_jose',
-                            numero: numeroFinal,
-                            monto: _monto(montoController.text),
-                            fecha: DateTime.now(),
-                          );
-
-                          await _db.insertMovimiento(movimiento);
-
-                          await _cargarDatos();
-
-                          numeroController.clear();
-
-                          montoController.clear();
-                        }
-                      },
+                      onSubmitted: (_) => agregar(),
                     ),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () async {
-                          if (montoController.text.isNotEmpty) {
-                            final tipoDoc =
-                                _donJoseEsBoleta ? 'Boleta' : 'Factura';
-
-                            final numeroFinal = numeroController.text.isNotEmpty
-                                ? '$tipoDoc ${numeroController.text}'
-                                : tipoDoc;
-
-                            // Verificar si el número ya existe
-
-                            if (numeroController.text.isNotEmpty) {
-                              final numeroExiste =
-                                  _donJose.any((d) => d.numero == numeroFinal);
-
-                              if (numeroExiste) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                        'El número de $tipoDoc de Don José ya existe'),
-                                    backgroundColor: Colors.red,
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-
-                                return;
-                              }
-                            }
-
-                            final movimiento = MovimientoSimple(
-                              cierreId: _cierreActual!.id!,
-                              tipo: 'don_jose',
-                              numero: numeroFinal,
-                              monto: _monto(montoController.text),
-                              fecha: DateTime.now(),
-                            );
-
-                            await _db.insertMovimiento(movimiento);
-
-                            await _cargarDatos();
-
-                            numeroController.clear();
-
-                            montoController.clear();
-                          }
-                        },
+                        onPressed: agregar,
                         child: const Text('Agregar',
                             style: TextStyle(fontSize: 12)),
                       ),
@@ -2714,6 +2389,16 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                     final montoContado = _monto(montoContadoController.text);
                     final montoCredito = _monto(montoCreditoController.text);
+                    if (montoContado <= 0 && montoCredito <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('El monto debe ser mayor a 0'),
+                          backgroundColor: Colors.red,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                      return;
+                    }
 
                     final facturaActualizada = Factura(
                       id: factura.id,
@@ -2783,9 +2468,21 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              if (rutController.text.isNotEmpty &&
-                  montoController.text.isNotEmpty) {
-                if (!_validarRut(rutController.text)) {
+              if (montoController.text.isNotEmpty) {
+                final monto = _monto(montoController.text);
+                if (monto <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('El monto debe ser mayor a 0'),
+                      backgroundColor: Colors.red,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  return;
+                }
+                final rutTexto = rutController.text.trim();
+                final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
+                if (!sinRut && !_validarRut(rutTexto)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('RUT inválido'),
@@ -2800,8 +2497,8 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 final boletaActualizada = BoletaCredito(
                   id: boleta.id,
                   cierreId: boleta.cierreId,
-                  rut: rutController.text,
-                  monto: _monto(montoController.text),
+                  rut: sinRut ? 'N/A' : rutTexto,
+                  monto: monto,
                   fecha: boleta.fecha,
                 );
 
@@ -2861,9 +2558,21 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              if (rutController.text.isNotEmpty &&
-                  montoController.text.isNotEmpty) {
-                if (!_validarRut(rutController.text)) {
+              if (montoController.text.isNotEmpty) {
+                final monto = _monto(montoController.text);
+                if (monto <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('El monto debe ser mayor a 0'),
+                      backgroundColor: Colors.red,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  return;
+                }
+                final rutTexto = rutController.text.trim();
+                final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
+                if (!sinRut && !_validarRut(rutTexto)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('RUT inválido'),
@@ -2878,8 +2587,8 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 final pagoActualizado = Pago(
                   id: pago.id,
                   cierreId: pago.cierreId,
-                  rut: rutController.text,
-                  monto: _monto(montoController.text),
+                  rut: sinRut ? 'N/A' : rutTexto,
+                  monto: monto,
                   fecha: pago.fecha,
                 );
 
@@ -2995,9 +2704,22 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
           ElevatedButton(
             onPressed: () async {
               if (montoController.text.isNotEmpty) {
+                final monto = _monto(montoController.text);
+                if (monto <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('El monto debe ser mayor a 0'),
+                      backgroundColor: Colors.red,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  return;
+                }
+                final rutTexto = rutController.text.trim();
+                final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
                 if (_tieneRut(movimiento.tipo) &&
-                    rutController.text.isNotEmpty &&
-                    !_validarRut(rutController.text)) {
+                    !sinRut &&
+                    !_validarRut(rutTexto)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('RUT inválido'),
@@ -3033,13 +2755,15 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                 // Verificar duplicados de número para Don José
 
-                String numeroGuardado = numeroController.text;
-                if (esDonJose && numeroGuardado.isNotEmpty) {
+                String numeroGuardado = numeroController.text.trim();
+                if (esDonJose) {
                   final tipoDoc =
                       movimiento.numero?.startsWith('Boleta') == true
                           ? 'Boleta'
                           : 'Factura';
-                  numeroGuardado = '$tipoDoc $numeroGuardado';
+                  numeroGuardado = numeroGuardado.isEmpty
+                      ? tipoDoc
+                      : '$tipoDoc $numeroGuardado';
                 }
 
                 if (movimiento.tipo == 'don_jose' &&
@@ -3066,8 +2790,12 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   cierreId: movimiento.cierreId,
                   tipo: movimiento.tipo,
                   numero: _tieneNumero(movimiento.tipo) ? numeroGuardado : null,
-                  rut: _tieneRut(movimiento.tipo) ? rutController.text : null,
-                  monto: _monto(montoController.text),
+                  rut: _tieneRut(movimiento.tipo)
+                      ? (sinRut
+                          ? (rutTexto == 'N/A' ? 'N/A' : null)
+                          : rutTexto)
+                      : null,
+                  monto: monto,
                   fecha: movimiento.fecha,
                   horaDeposito: esDeposito
                       ? (horaController.text.isEmpty
@@ -3862,12 +3590,19 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                     'Apertura: $apertura, Tarjetas POS: $tarjetasPOS, Tarjetas Pago: $tarjetaPago, Efectivo: $efectivo');
 
                 final cierreConDatos = _cierreActual!.copyWith(
+                  fecha: DateTime.now(),
                   nombreCajero: nombreCajero,
                   aperturaCaja: apertura,
                   tarjetas: tarjetasPOS,
                   tarjetasPago: tarjetaPago,
                   efectivo: efectivo,
                 );
+                await _db.updateCierre(cierreConDatos);
+                if (mounted) {
+                  setState(() {
+                    _cierreActual = cierreConDatos;
+                  });
+                }
 
                 // Cargar correcciones si existen
 
@@ -3990,12 +3725,19 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 await logger.info('UI', 'Impresora guardada: $_printerName');
 
                 final cierreConDatos = _cierreActual!.copyWith(
+                  fecha: DateTime.now(),
                   nombreCajero: nombreCajero,
                   aperturaCaja: apertura,
                   tarjetas: tarjetasPOS,
                   tarjetasPago: tarjetaPago,
                   efectivo: efectivo,
                 );
+                await _db.updateCierre(cierreConDatos);
+                if (mounted) {
+                  setState(() {
+                    _cierreActual = cierreConDatos;
+                  });
+                }
 
                 // Cargar correcciones si existen
 
@@ -4177,7 +3919,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
             } else if (accion == 'pdf') {
               // Cerrar sesión y guardar PDF
 
+              // Primero generar el PDF; solo si se genera bien se cierra la sesión.
               final cierreActualizado = _cierreActual!.copyWith(
+                fecha: DateTime.now(),
                 nombreCajero: nombreCajero,
                 aperturaCaja: apertura,
                 tarjetas: tarjetasPOS,
@@ -4185,15 +3929,6 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 efectivo: efectivo,
                 cerrada: true,
               );
-
-              await _db.updateCierre(cierreActualizado);
-
-              // Eliminar sesiones abiertas anteriores que quedaron a la deriva
-              await _db.deleteOpenCierres(exceptId: cierreActualizado.id);
-
-              setState(() {
-                _cierreActual = cierreActualizado;
-              });
 
               try {
                 // Combinar otros entrada y salida en una sola lista
@@ -4222,6 +3957,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   correcciones,
                   _tarjetas,
                 );
+
+                // PDF generado: recién ahora persistir el cierre en una transacción
+                await _db.cerrarCierre(cierreActualizado);
+                if (mounted) {
+                  setState(() {
+                    _cierreActual = cierreActualizado;
+                  });
+                }
 
                 if (!mounted) return;
 

@@ -10,6 +10,7 @@ import '../models/correccion_cierre.dart';
 import '../models/tarjeta.dart';
 import '../models/configuracion_impresion.dart';
 import 'logger_service.dart';
+import 'pdf_theme.dart';
 
 class ThermalPrintService {
   static final _dateFormat = DateFormat('dd/MM/yyyy HH:mm');
@@ -35,7 +36,7 @@ class ThermalPrintService {
     List<MovimientoSimple> otrosEntrada,
     List<MovimientoSimple> otrosSalida,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
 
     // Calcular totales por componente sobre todas las facturas
 
@@ -324,7 +325,7 @@ class ThermalPrintService {
     List<Factura> facturas,
     String nombreCaja,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
     final facturasContado = facturas.where((f) => f.esContado).toList();
 
     if (facturasContado.isEmpty) {
@@ -424,7 +425,7 @@ class ThermalPrintService {
     List<Factura> facturas,
     String nombreCaja,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
     final facturasCredito = facturas.where((f) => f.esCredito).toList();
 
     if (facturasCredito.isEmpty) {
@@ -533,7 +534,7 @@ class ThermalPrintService {
     List<MovimientoSimple> otrosEntrada,
     List<MovimientoSimple> otrosSalida,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
 
     // Calcular totales por componente sobre todas las facturas
 
@@ -668,7 +669,7 @@ class ThermalPrintService {
     List<MovimientoSimple> donJose,
     String nombreCaja,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
 
     // Separar boletas y facturas
     final boletas = donJose
@@ -873,12 +874,17 @@ class ThermalPrintService {
 
       final documentos = <pw.Document>[];
 
+      // Si no se imprimen facturas mixtas, excluirlas solo de los tickets de detalle.
+      final facturasDetalle = config.imprimirFacturasMixtas
+          ? facturas
+          : facturas.where((f) => !f.esMixto).toList();
+
       // 1. Facturas de contado (si está habilitado)
       if (config.imprimirFacturasContado) {
         await logger.debug('ThermalPrint', 'Generando ticket facturas contado');
         final pdfContado = await generarTicketFacturasContado(
           cierre,
-          facturas,
+          facturasDetalle,
           nombreCaja,
         );
         documentos.add(pdfContado);
@@ -892,7 +898,7 @@ class ThermalPrintService {
         await logger.debug('ThermalPrint', 'Generando ticket facturas crédito');
         final pdfCredito = await generarTicketFacturasCredito(
           cierre,
-          facturas,
+          facturasDetalle,
           nombreCaja,
         );
         documentos.add(pdfCredito);

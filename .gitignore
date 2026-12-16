@@ -72,3 +72,65 @@ web/version.json
 # Archivos residuales de IA / copias de respaldo
 ia/
 *.old
+*.bak
+*.orig
+*.rej
+*~
+*.tmp
+*.temp
+
+# Variables de entorno y credenciales
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+secrets.json
+*credentials*.json
+service_account*.json
+google-services.json
+GoogleService-Info.plist
+
+# Herramientas de IA / editores
+.opencode/
+.cursor/
+.cursorrules
+.vscode/
+.vs/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+
+# Sistema operativo
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Build / ejecutables fuera de build/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.ilk
+*.obj
+*.msi
+*.msix
+*.apk
+*.aab
+*.ipa
+*.zip
+
+# Cobertura y temporales de tests
+coverage/
+lcov.info
+test/failures/
+
+# SQLite adicional
+*.sqlite
+*.sqlite3
+*.db-journal

@@ -50,6 +50,9 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   final _dateFormat = DateFormat('dd/MM/yyyy');
   final _numberFormat = NumberFormat('#,##0', 'es_CL');
 
+  // Cierre vigente (se actualiza al guardar para no reimprimir valores viejos)
+  late CierreCaja _cierreActual;
+
   // Controllers para montos principales
   late TextEditingController _efectivoController;
   late TextEditingController _tarjetasController;
@@ -79,11 +82,12 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   @override
   void initState() {
     super.initState();
+    _cierreActual = widget.cierre;
     _efectivoController = TextEditingController(
-      text: _numberFormat.format(widget.cierre.efectivo),
+      text: _numberFormat.format(_cierreActual.efectivo),
     );
     _tarjetasController = TextEditingController(
-      text: _numberFormat.format(widget.cierre.tarjetas),
+      text: _numberFormat.format(_cierreActual.tarjetas),
     );
     _cargarDatos();
   }
@@ -99,22 +103,22 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final facturas = await _db.getFacturasByCierre(widget.cierre.id!);
-      final boletas = await _db.getBoletasCreditoByCierre(widget.cierre.id!);
-      final pagos = await _db.getPagosByCierre(widget.cierre.id!);
-      final transferencias = await _db.getMovimientosByCierre(widget.cierre.id!,
+      final facturas = await _db.getFacturasByCierre(_cierreActual.id!);
+      final boletas = await _db.getBoletasCreditoByCierre(_cierreActual.id!);
+      final pagos = await _db.getPagosByCierre(_cierreActual.id!);
+      final transferencias = await _db.getMovimientosByCierre(_cierreActual.id!,
           tipo: 'transferencia');
       final cheques =
-          await _db.getMovimientosByCierre(widget.cierre.id!, tipo: 'cheque');
+          await _db.getMovimientosByCierre(_cierreActual.id!, tipo: 'cheque');
       final depositos =
-          await _db.getMovimientosByCierre(widget.cierre.id!, tipo: 'deposito');
-      final notasCredito = await _db.getMovimientosByCierre(widget.cierre.id!,
+          await _db.getMovimientosByCierre(_cierreActual.id!, tipo: 'deposito');
+      final notasCredito = await _db.getMovimientosByCierre(_cierreActual.id!,
           tipo: 'nota_credito');
-      final otrosEntrada = await _db.getMovimientosByCierre(widget.cierre.id!,
+      final otrosEntrada = await _db.getMovimientosByCierre(_cierreActual.id!,
           tipo: 'otros_entrada');
-      final otrosSalida = await _db.getMovimientosByCierre(widget.cierre.id!,
+      final otrosSalida = await _db.getMovimientosByCierre(_cierreActual.id!,
           tipo: 'otros_salida');
-      final donJose = await _db.getDonJoseByCierre(widget.cierre.id!);
+      final donJose = await _db.getDonJoseByCierre(_cierreActual.id!);
 
       setState(() {
         _facturas = facturas;
@@ -142,7 +146,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   void _registrarCorreccion(String descripcion, String tipoDoc,
       String? numeroDoc, String campo, String? valorAntes, String? valorNuevo) {
     final correccion = CorreccionCierre(
-      cierreId: widget.cierre.id!,
+      cierreId: _cierreActual.id!,
       fechaCorreccion: DateTime.now(),
       tipoDocumento: tipoDoc,
       numeroDocumento: numeroDoc,
@@ -801,7 +805,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       final cr = resultado['montoCredito'] as double;
       final total = nc + cr;
       final nuevaFactura = Factura(
-        cierreId: widget.cierre.id!,
+        cierreId: _cierreActual.id!,
         numero: resultado['numero'] as String,
         montoContado: nc,
         montoCredito: cr,
@@ -872,7 +876,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
     if (resultado != null) {
       final nuevaBoleta = BoletaCredito(
-        cierreId: widget.cierre.id!,
+        cierreId: _cierreActual.id!,
         rut: resultado['rut'],
         monto: resultado['monto'],
         fecha: DateTime.now(),
@@ -939,7 +943,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
     if (resultado != null) {
       final nuevoPago = Pago(
-        cierreId: widget.cierre.id!,
+        cierreId: _cierreActual.id!,
         rut: resultado['rut'],
         monto: resultado['monto'],
         fecha: DateTime.now(),
@@ -1030,7 +1034,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
     if (resultado != null) {
       final nuevoMovimiento = MovimientoSimple(
-        cierreId: widget.cierre.id!,
+        cierreId: _cierreActual.id!,
         tipo: tipo,
         monto: resultado['monto'],
         numero: resultado['numero'].isNotEmpty ? resultado['numero'] : null,
@@ -1058,49 +1062,48 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       final textoEfectivo =
           _efectivoController.text.replaceAll('.', '').replaceAll(',', '');
       final nuevoEfectivo =
-          double.tryParse(textoEfectivo) ?? widget.cierre.efectivo;
+          double.tryParse(textoEfectivo) ?? _cierreActual.efectivo;
 
       final textoTarjetas =
           _tarjetasController.text.replaceAll('.', '').replaceAll(',', '');
       final nuevoTarjetas =
-          double.tryParse(textoTarjetas) ?? widget.cierre.tarjetas;
+          double.tryParse(textoTarjetas) ?? _cierreActual.tarjetas;
 
-      if (nuevoEfectivo != widget.cierre.efectivo) {
+      if (nuevoEfectivo != _cierreActual.efectivo) {
         _registrarCorreccion(
-          'Corrección Efectivo: antes ${_formatCurrency(widget.cierre.efectivo)}, ahora ${_formatCurrency(nuevoEfectivo)}',
+          'Corrección Efectivo: antes ${_formatCurrency(_cierreActual.efectivo)}, ahora ${_formatCurrency(nuevoEfectivo)}',
           'Efectivo',
           null,
           'monto',
-          _formatCurrency(widget.cierre.efectivo),
+          _formatCurrency(_cierreActual.efectivo),
           _formatCurrency(nuevoEfectivo),
         );
       }
 
-      if (nuevoTarjetas != widget.cierre.tarjetas) {
+      if (nuevoTarjetas != _cierreActual.tarjetas) {
         _registrarCorreccion(
-          'Corrección Tarjetas: antes ${_formatCurrency(widget.cierre.tarjetas)}, ahora ${_formatCurrency(nuevoTarjetas)}',
+          'Corrección Tarjetas: antes ${_formatCurrency(_cierreActual.tarjetas)}, ahora ${_formatCurrency(nuevoTarjetas)}',
           'Tarjetas',
           null,
           'monto',
-          _formatCurrency(widget.cierre.tarjetas),
+          _formatCurrency(_cierreActual.tarjetas),
           _formatCurrency(nuevoTarjetas),
         );
       }
 
-      final cierreActualizado = widget.cierre
+      final cierreActualizado = _cierreActual
           .copyWith(efectivo: nuevoEfectivo, tarjetas: nuevoTarjetas);
-      await _db.updateCierre(cierreActualizado);
-
-      for (final correccion in _correcciones) {
-        await _db.insertCorreccion(correccion);
-      }
+      await _db.guardarEdicionCierre(cierreActualizado, _correcciones);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Cambios guardados exitosamente')),
         );
         _correcciones.clear();
-        setState(() => _hasChanges = false);
+        setState(() {
+          _cierreActual = cierreActualizado;
+          _hasChanges = false;
+        });
         await _cargarDatos();
       }
     } catch (e) {
@@ -1120,15 +1123,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       final nombreCaja = await PreferencesService.getNombreCaja();
 
       // Cargar correcciones y tarjetas
-      final correcciones = await _db.getCorreccionesByCierre(widget.cierre.id!);
-      final tarjetas = await _db.getTarjetasByCierre(widget.cierre.id!);
+      final correcciones = await _db.getCorreccionesByCierre(_cierreActual.id!);
+      final tarjetas = await _db.getTarjetasByCierre(_cierreActual.id!);
 
       // Combinar otros entrada y salida
       final otros = [..._otrosEntrada, ..._otrosSalida];
 
       // Generar PDF
       final rutasGuardadas = await PdfService.generarYGuardarPdf(
-        widget.cierre,
+        _cierreActual,
         _facturas,
         _boletasCredito,
         _pagos,
@@ -1137,7 +1140,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         _depositos,
         _notasCredito,
         otros,
-        [],
+        _donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
@@ -1148,7 +1151,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       // Generar todos los documentos usando la función unificada
       // SIN mostrar correcciones (igual que la impresión original del cierre)
       final documentos = await ThermalPrintService.generarTodosLosDocumentos(
-        cierre: widget.cierre,
+        cierre: _cierreActual,
         facturas: _facturas,
         boletasCredito: _boletasCredito,
         pagos: _pagos,
@@ -1167,7 +1170,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       for (int i = 0; i < documentos.length; i++) {
         final doc = documentos[i];
         String nombreDoc =
-            'Cierre_Sesion${widget.cierre.numeroSesion}_Doc${i + 1}';
+            'Cierre_Sesion${_cierreActual.numeroSesion}_Doc${i + 1}';
 
         await Printing.layoutPdf(
           onLayout: (format) async => doc.save(),
@@ -1208,15 +1211,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       final nombreCaja = await PreferencesService.getNombreCaja();
 
       // Cargar correcciones y tarjetas
-      final correcciones = await _db.getCorreccionesByCierre(widget.cierre.id!);
-      final tarjetas = await _db.getTarjetasByCierre(widget.cierre.id!);
+      final correcciones = await _db.getCorreccionesByCierre(_cierreActual.id!);
+      final tarjetas = await _db.getTarjetasByCierre(_cierreActual.id!);
 
       // Combinar otros entrada y salida
       final otros = [..._otrosEntrada, ..._otrosSalida];
 
       // Guardar PDF
       await PdfService.generarYGuardarPdf(
-        widget.cierre,
+        _cierreActual,
         _facturas,
         _boletasCredito,
         _pagos,
@@ -1225,7 +1228,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         _depositos,
         _notasCredito,
         otros,
-        [],
+        _donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
@@ -1282,7 +1285,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       // Generar todos los documentos usando la función unificada
       // SIN mostrar correcciones (igual que la impresión original del cierre)
       final documentos = await ThermalPrintService.generarTodosLosDocumentos(
-        cierre: widget.cierre,
+        cierre: _cierreActual,
         facturas: _facturas,
         boletasCredito: _boletasCredito,
         pagos: _pagos,
@@ -1302,7 +1305,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         for (int i = 0; i < documentos.length; i++) {
           final doc = documentos[i];
           String nombreDoc =
-              'Cierre_Sesion${widget.cierre.numeroSesion}_Doc${i + 1}';
+              'Cierre_Sesion${_cierreActual.numeroSesion}_Doc${i + 1}';
 
           await Printing.directPrintPdf(
             printer: impresora,
@@ -1360,15 +1363,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       }
 
       // Cargar correcciones y tarjetas
-      final correcciones = await _db.getCorreccionesByCierre(widget.cierre.id!);
-      final tarjetas = await _db.getTarjetasByCierre(widget.cierre.id!);
+      final correcciones = await _db.getCorreccionesByCierre(_cierreActual.id!);
+      final tarjetas = await _db.getTarjetasByCierre(_cierreActual.id!);
 
       // Combinar otros entrada y salida
       final otros = [..._otrosEntrada, ..._otrosSalida];
 
       // Guardar PDF
       final rutasGuardadas = await PdfService.generarYGuardarPdf(
-        widget.cierre,
+        _cierreActual,
         _facturas,
         _boletasCredito,
         _pagos,
@@ -1377,7 +1380,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         _depositos,
         _notasCredito,
         otros,
-        [],
+        _donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
@@ -1441,7 +1444,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
     return Scaffold(
       appBar: AppBar(
         title:
-            Text('Editar Cierre - ${_dateFormat.format(widget.cierre.fecha)}'),
+            Text('Editar Cierre - ${_dateFormat.format(_cierreActual.fecha)}'),
         actions: [
           if (_hasChanges || _correcciones.isNotEmpty)
             IconButton(
@@ -1520,16 +1523,16 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('Sesión ${widget.cierre.numeroSesion}',
+                                Text('Sesión ${_cierreActual.numeroSesion}',
                                     style:
                                         Theme.of(context).textTheme.titleLarge),
                                 const SizedBox(height: 8),
                                 Text(
-                                    'Fecha: ${_dateFormat.format(widget.cierre.fecha)}'),
-                                if (widget.cierre.nombreCajero != null)
-                                  Text('Cajero: ${widget.cierre.nombreCajero}'),
+                                    'Fecha: ${_dateFormat.format(_cierreActual.fecha)}'),
+                                if (_cierreActual.nombreCajero != null)
+                                  Text('Cajero: ${_cierreActual.nombreCajero}'),
                                 Text(
-                                    'Estado: ${widget.cierre.cerrada ? "Cerrada" : "Abierta"}'),
+                                    'Estado: ${_cierreActual.cerrada ? "Cerrada" : "Abierta"}'),
                               ],
                             ),
                           ),
@@ -1550,6 +1553,11 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                                   const SizedBox(height: 16),
                                   TextField(
                                     controller: _efectivoController,
+                                    onChanged: (_) {
+                                      if (!_hasChanges) {
+                                        setState(() => _hasChanges = true);
+                                      }
+                                    },
                                     decoration: const InputDecoration(
                                         labelText: 'Efectivo',
                                         prefixText: '\$',
@@ -1560,6 +1568,11 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                                   const SizedBox(height: 16),
                                   TextField(
                                     controller: _tarjetasController,
+                                    onChanged: (_) {
+                                      if (!_hasChanges) {
+                                        setState(() => _hasChanges = true);
+                                      }
+                                    },
                                     decoration: const InputDecoration(
                                         labelText: 'Tarjetas',
                                         prefixText: '\$',

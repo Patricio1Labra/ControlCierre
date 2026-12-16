@@ -66,7 +66,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Puedes agregar assets aquí (logo, fuentes, etc.)
-  # assets:
-  #   - assets/images/
-  #   - assets/fonts/
+  assets:
+    - assets/fonts/DejaVuSans.ttf

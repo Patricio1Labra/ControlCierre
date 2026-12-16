@@ -31,7 +31,10 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 14,
+      version: 15,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
     );
@@ -192,6 +195,16 @@ class DatabaseService {
             'ALTER TABLE configuracion_impresion ADD COLUMN usar_impresora_por_defecto INTEGER NOT NULL DEFAULT 1');
       } catch (_) {
         // Columna ya existe, ignorar
+      }
+    }
+    if (oldVersion < 15) {
+      // Evitar facturas duplicadas por número dentro de un cierre.
+      // Si ya existen duplicados legacy, el índice no se crea y se mantiene la BD operativa.
+      try {
+        await db.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_facturas_cierre_numero ON facturas(cierre_id, numero)');
+      } catch (_) {
+        // Duplicados preexistentes: ignorar, la validación en app sigue activa
       }
     }
   }
@@ -359,6 +372,8 @@ class DatabaseService {
         'CREATE INDEX IF NOT EXISTS idx_correcciones_cierre ON correcciones_cierre(cierre_id)');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_tarjetas_cierre ON tarjetas(cierre_id)');
+    await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_facturas_cierre_numero ON facturas(cierre_id, numero)');
   }
 
   // CRUD para CierreCaja
@@ -473,26 +488,103 @@ class DatabaseService {
     }
   }
 
-  Future<int> deleteOpenCierres({int? exceptId}) async {
+  Future<int> deleteOpenCierres(
+      {int? exceptId, DateTime? fecha}) async {
     try {
       final db = await database;
-      String where = 'cerrada = 0';
-      List<dynamic> whereArgs = [];
-      if (exceptId != null) {
-        where += ' AND id != ?';
-        whereArgs.add(exceptId);
-      }
-      await logger.warning('Database',
-          'Eliminando cierres abiertos${exceptId != null ? " (excepto ID $exceptId)" : ""}');
-      final result = await db.delete(
-        'cierres_caja',
-        where: where,
-        whereArgs: whereArgs,
-      );
+      final result = await _deleteEmptyOpenCierres(db,
+          exceptId: exceptId, fecha: fecha);
       return result;
     } catch (e, stackTrace) {
       await logger.logDatabaseError(
           'DELETE', 'cierres_caja (open)', e, stackTrace);
+      rethrow;
+    }
+  }
+
+  /// Elimina únicamente sesiones abiertas que no tienen ningún documento asociado.
+  /// Nunca borra sesiones con datos para evitar pérdida de información.
+  Future<int> _deleteEmptyOpenCierres(
+    DatabaseExecutor db, {
+    int? exceptId,
+    DateTime? fecha,
+  }) async {
+    String where = 'cerrada = 0';
+    final whereArgs = <Object?>[];
+    if (exceptId != null) {
+      where += ' AND id != ?';
+      whereArgs.add(exceptId);
+    }
+    if (fecha != null) {
+      where += ' AND substr(fecha, 1, 10) = ?';
+      whereArgs.add(fecha.toIso8601String().substring(0, 10));
+    }
+    for (final tabla in const [
+      'facturas',
+      'boletas_credito',
+      'pagos',
+      'movimientos_simples',
+      'tarjetas',
+      'correcciones_cierre',
+    ]) {
+      where +=
+          ' AND NOT EXISTS (SELECT 1 FROM $tabla WHERE cierre_id = cierres_caja.id)';
+    }
+    final result = await db.delete(
+      'cierres_caja',
+      where: where,
+      whereArgs: whereArgs,
+    );
+    if (result > 0) {
+      await logger.warning('Database',
+          'Eliminadas $result sesiones abiertas vacías${exceptId != null ? " (excepto ID $exceptId)" : ""}');
+    }
+    return result;
+  }
+
+  /// Cierra la sesión y limpia sesiones abiertas vacías en una sola transacción.
+  Future<void> cerrarCierre(CierreCaja cierre) async {
+    try {
+      await logger.logDatabaseOperation('UPDATE', 'cierres_caja',
+          data: {'id': cierre.id, 'cerrada': cierre.cerrada});
+      final db = await database;
+      await db.transaction((txn) async {
+        await txn.update(
+          'cierres_caja',
+          cierre.toMap(),
+          where: 'id = ?',
+          whereArgs: [cierre.id],
+        );
+        await _deleteEmptyOpenCierres(txn,
+            exceptId: cierre.id, fecha: cierre.fecha);
+      });
+      await logger.info('Database', 'Cierre ID ${cierre.id} cerrado');
+    } catch (e, stackTrace) {
+      await logger.logDatabaseError('UPDATE', 'cierres_caja', e, stackTrace);
+      rethrow;
+    }
+  }
+
+  /// Guarda el cierre y sus correcciones en una única transacción.
+  Future<void> guardarEdicionCierre(
+      CierreCaja cierre, List<CorreccionCierre> correcciones) async {
+    try {
+      final db = await database;
+      await db.transaction((txn) async {
+        await txn.update(
+          'cierres_caja',
+          cierre.toMap(),
+          where: 'id = ?',
+          whereArgs: [cierre.id],
+        );
+        for (final correccion in correcciones) {
+          await txn.insert('correcciones_cierre', correccion.toMap());
+        }
+      });
+      await logger.info('Database',
+          'Edición de cierre ${cierre.id} guardada con ${correcciones.length} correcciones');
+    } catch (e, stackTrace) {
+      await logger.logDatabaseError('UPDATE', 'cierres_caja', e, stackTrace);
       rethrow;
     }
   }

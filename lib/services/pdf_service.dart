@@ -10,9 +10,11 @@ import '../models/movimiento_simple.dart';
 import '../models/correccion_cierre.dart';
 import '../models/tarjeta.dart';
 import 'logger_service.dart';
+import 'pdf_theme.dart';
 
 class PdfService {
   static final _dateFormat = DateFormat('dd/MM/yyyy');
+  static final _dateTimeFormat = DateFormat('dd/MM/yyyy HH:mm');
 
   static String _formatCurrency(double value) {
     final formatter = NumberFormat('#,##0', 'es_CL');
@@ -129,7 +131,7 @@ class PdfService {
     List<CorreccionCierre> correcciones,
     List<Tarjeta> tarjetas,
   ) async {
-    final pdf = pw.Document();
+    final pdf = pw.Document(theme: await PdfTheme.load());
 
     // Calcular totales por componente (contado y crédito) sobre TODAS las facturas
     final facturasContado = facturas.where((f) => f.esContado).toList();
@@ -161,10 +163,13 @@ class PdfService {
     final totalOtrosSalida =
         otrosSalida.fold<double>(0, (sum, o) => sum + o.monto);
 
-    // Separar Don José por tipo
-    final donJoseBoletas = donJose.where((d) => d.numero == 'Boleta').toList();
-    final donJoseFacturas =
-        donJose.where((d) => d.numero == 'Factura').toList();
+    // Separar Don José por tipo (los números se guardan como "Boleta 123"/"Factura 123")
+    final donJoseBoletas = donJose
+        .where((d) => d.numero?.startsWith('Boleta') ?? false)
+        .toList();
+    final donJoseFacturas = donJose
+        .where((d) => d.numero?.startsWith('Factura') ?? false)
+        .toList();
 
     // Cálculos del resumen
     // INGRESOS: depositos, boletas credito, facturas credito, cheques, transferencias, notas de credito, tarjetas, efectivo, otros entrada
@@ -183,103 +188,91 @@ class PdfService {
 
     final total = ingresosTotales - salidasTotales;
 
-    // Página 1: Resumen
+    // Sección 1: Resumen (MultiPage pagina automáticamente si no cabe)
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.letter,
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _buildEncabezado('CONTROL DE CIERRE DIARIO', cierre),
+        build: (context) => [
+          _buildEncabezado('CONTROL DE CIERRE DIARIO', cierre),
+          pw.SizedBox(height: 20),
+          _buildSeccionResumen(
+              cierre, ingresosTotales, salidasTotales, total, nombreCaja),
+          pw.SizedBox(height: 20),
+          _buildSeccionIngresos(
+            totalDepositos,
+            totalBoletasCredito,
+            totalFacturasCredito,
+            totalCheques,
+            totalTransferencias,
+            totalNotasCredito,
+            cierre.tarjetas,
+            cierre.tarjetasPago,
+            cierre.efectivo,
+            totalOtrosEntrada,
+            otrosEntrada,
+          ),
+          pw.SizedBox(height: 20),
+          _buildSeccionSalidas(
+              totalPagos, cierre.aperturaCaja, totalOtrosSalida, otrosSalida),
+          if (correcciones.isNotEmpty) ...[
             pw.SizedBox(height: 20),
-            _buildSeccionResumen(
-                cierre, ingresosTotales, salidasTotales, total, nombreCaja),
-            pw.SizedBox(height: 20),
-            _buildSeccionIngresos(
-              totalDepositos,
-              totalBoletasCredito,
-              totalFacturasCredito,
-              totalCheques,
-              totalTransferencias,
-              totalNotasCredito,
-              cierre.tarjetas,
-              cierre.tarjetasPago,
-              cierre.efectivo,
-              totalOtrosEntrada,
-              otrosEntrada,
-            ),
-            pw.SizedBox(height: 20),
-            _buildSeccionSalidas(
-                totalPagos, cierre.aperturaCaja, totalOtrosSalida, otrosSalida),
-            if (correcciones.isNotEmpty) ...[
-              pw.SizedBox(height: 20),
-              _buildSeccionCorrecciones(correcciones),
-            ],
+            _buildSeccionCorrecciones(correcciones),
           ],
-        ),
+        ],
       ),
     );
 
-    // Página 2: Facturas y Boletas
+    // Sección 2: Facturas y Boletas
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.letter,
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _buildEncabezado('FACTURAS Y BOLETAS', cierre),
-            pw.SizedBox(height: 20),
-            _buildTablaFacturas('FACTURAS CONTADO', facturasContado,
-                esContado: true),
-            pw.SizedBox(height: 15),
-            _buildTablaFacturas('FACTURAS CRÉDITO', facturasCredito,
-                esContado: false),
-            pw.SizedBox(height: 15),
-            _buildTablaBoletasCredito('BOLETAS CRÉDITO', boletasCredito),
-          ],
-        ),
+        build: (context) => [
+          _buildEncabezado('FACTURAS Y BOLETAS', cierre),
+          pw.SizedBox(height: 20),
+          ..._buildTablaFacturas('FACTURAS CONTADO', facturasContado,
+              esContado: true),
+          pw.SizedBox(height: 15),
+          ..._buildTablaFacturas('FACTURAS CRÉDITO', facturasCredito,
+              esContado: false),
+          pw.SizedBox(height: 15),
+          ..._buildTablaBoletasCredito('BOLETAS CRÉDITO', boletasCredito),
+        ],
       ),
     );
 
-    // Página 3: Pagos y Movimientos
+    // Sección 3: Pagos y Movimientos
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.letter,
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _buildEncabezado('PAGOS Y MOVIMIENTOS', cierre),
-            pw.SizedBox(height: 20),
-            _buildTablaPagos('PAGOS', pagos),
-            pw.SizedBox(height: 15),
-            _buildTablaMovimientos('TRANSFERENCIAS', transferencias),
-            pw.SizedBox(height: 15),
-            _buildTablaMovimientos('CHEQUES', cheques),
-          ],
-        ),
+        build: (context) => [
+          _buildEncabezado('PAGOS Y MOVIMIENTOS', cierre),
+          pw.SizedBox(height: 20),
+          ..._buildTablaPagos('PAGOS', pagos),
+          pw.SizedBox(height: 15),
+          ..._buildTablaMovimientos('TRANSFERENCIAS', transferencias),
+          pw.SizedBox(height: 15),
+          ..._buildTablaMovimientos('CHEQUES', cheques),
+        ],
       ),
     );
 
-    // Página 4: Depósitos, Notas y Don José
+    // Sección 4: Depósitos, Notas y Don José
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.letter,
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            _buildEncabezado('DEPÓSITOS, NOTAS Y DON JOSÉ', cierre),
-            pw.SizedBox(height: 20),
-            _buildTablaMovimientos('DEPÓSITOS', depositos),
+        build: (context) => [
+          _buildEncabezado('DEPÓSITOS, NOTAS Y DON JOSÉ', cierre),
+          pw.SizedBox(height: 20),
+          ..._buildTablaMovimientos('DEPÓSITOS', depositos),
+          pw.SizedBox(height: 15),
+          ..._buildTablaMovimientos('NOTAS DE CRÉDITO', notasCredito),
+          if (donJose.isNotEmpty) ...[
             pw.SizedBox(height: 15),
-            _buildTablaMovimientos('NOTAS DE CRÉDITO', notasCredito),
-            if (donJose.isNotEmpty) ...[
-              pw.SizedBox(height: 15),
-              _buildTablaDonJose('DON JOSÉ', donJoseBoletas, donJoseFacturas),
-            ],
-            pw.Spacer(),
-            _buildFirmas(),
+            _buildTablaDonJose('DON JOSÉ', donJoseBoletas, donJoseFacturas),
           ],
-        ),
+          pw.SizedBox(height: 40),
+          _buildFirmas(),
+        ],
       ),
     );
 
@@ -296,7 +289,7 @@ class PdfService {
               const pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
         ),
         pw.Text(
-          'Fecha: ${_dateFormat.format(cierre.fecha)}',
+          'Fecha: ${_dateTimeFormat.format(cierre.fecha)}',
           style: const pw.TextStyle(fontSize: 14),
         ),
         if (cierre.nombreCajero != null)
@@ -526,13 +519,11 @@ class PdfService {
     );
   }
 
-  static pw.Widget _buildTablaFacturas(String titulo, List<Factura> items,
+  static List<pw.Widget> _buildTablaFacturas(String titulo, List<Factura> items,
       {required bool esContado}) {
     final total = items.fold<double>(
         0, (sum, f) => sum + (esContado ? f.montoContado : f.montoCredito));
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
+    return [
         pw.Text(titulo,
             style: const pw.TextStyle(
                 fontSize: 14, fontWeight: pw.FontWeight.bold)),
@@ -554,16 +545,13 @@ class PdfService {
             ['', 'TOTAL:', _formatCurrency(total)],
           ],
         ),
-      ],
-    );
+    ];
   }
 
-  static pw.Widget _buildTablaBoletasCredito(
+  static List<pw.Widget> _buildTablaBoletasCredito(
       String titulo, List<BoletaCredito> items) {
     final total = items.fold<double>(0, (sum, b) => sum + b.monto);
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
+    return [
         pw.Text(titulo,
             style: const pw.TextStyle(
                 fontSize: 14, fontWeight: pw.FontWeight.bold)),
@@ -585,15 +573,12 @@ class PdfService {
             ['', 'TOTAL:', _formatCurrency(total)],
           ],
         ),
-      ],
-    );
+    ];
   }
 
-  static pw.Widget _buildTablaPagos(String titulo, List<Pago> items) {
+  static List<pw.Widget> _buildTablaPagos(String titulo, List<Pago> items) {
     final total = items.fold<double>(0, (sum, p) => sum + p.monto);
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
+    return [
         pw.Text(titulo,
             style: const pw.TextStyle(
                 fontSize: 14, fontWeight: pw.FontWeight.bold)),
@@ -615,16 +600,13 @@ class PdfService {
             ['', 'TOTAL:', _formatCurrency(total)],
           ],
         ),
-      ],
-    );
+    ];
   }
 
-  static pw.Widget _buildTablaMovimientos(
+  static List<pw.Widget> _buildTablaMovimientos(
       String titulo, List<MovimientoSimple> items) {
     final total = items.fold<double>(0, (sum, m) => sum + m.monto);
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
+    return [
         pw.Text(titulo,
             style: const pw.TextStyle(
                 fontSize: 14, fontWeight: pw.FontWeight.bold)),
@@ -646,8 +628,7 @@ class PdfService {
             ['', 'TOTAL:', _formatCurrency(total)],
           ],
         ),
-      ],
-    );
+    ];
   }
 
   static pw.Widget _buildTablaDonJose(String titulo,

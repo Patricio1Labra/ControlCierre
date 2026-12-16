@@ -197,7 +197,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
         depositos,
         notasCredito,
         otros,
-        [],
+        donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
@@ -289,7 +289,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
         depositos,
         notasCredito,
         otros,
-        [],
+        donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
@@ -413,6 +413,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
           await _db.getMovimientosByCierre(cierre.id!, tipo: 'otros_entrada');
       final otrosSalida =
           await _db.getMovimientosByCierre(cierre.id!, tipo: 'otros_salida');
+      final donJose = await _db.getDonJoseByCierre(cierre.id!);
       final tarjetas = await _db.getTarjetasByCierre(cierre.id!);
 
       // Cargar configuración
@@ -434,7 +435,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
         depositos,
         notasCredito,
         otros,
-        [],
+        donJose,
         rutaLocal,
         rutaServidor,
         nombreCaja,
