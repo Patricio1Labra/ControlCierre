@@ -12,9 +12,6 @@ dependencies:
   flutter_localizations:
     sdk: flutter
 
-  # UI
-  cupertino_icons: ^1.0.6
-
   # Base de datos local
   sqflite: ^2.3.0
   sqflite_common_ffi: ^2.3.0
@@ -27,9 +24,6 @@ dependencies:
 
   # Formateo de fechas y números
   intl: ^0.20.2
-
-  # Manejo de estado
-  provider: ^6.1.1
 
   # Compartir archivos
   share_plus: ^13.3.0
@@ -50,14 +44,13 @@ dependencies:
   # Manejo de archivos ZIP
   archive: ^4.0.9
 
-  # Google Drive API
+  # UI, Google Drive y servicios de plataforma
   googleapis: ^17.0.0
   googleapis_auth: ^2.3.3
-
-dependency_overrides:
-  archive: ^4.2.0
-  material_color_utilities: ^0.13.1
-  test_api: ^0.7.14
+  material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
+  package_info_plus: ^10.2.2
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

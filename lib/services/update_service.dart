@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,8 +10,11 @@ import 'package:archive/archive.dart';
 
 class UpdateService {
   static const String githubRepo = 'Patricio1Labra/ControlCierre';
-  static const String currentVersion =
-      '1.0.9'; // Debe coincidir con pubspec.yaml
+  /// Obtiene la versión instalada desde los metadatos de la plataforma.
+  static Future<String> getCurrentVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    return info.version;
+  }
 
   /// Verifica si hay una nueva versión disponible en GitHub.
   /// Lanza excepción si falla la red o la respuesta, para no confundir con "al día".
@@ -25,42 +29,52 @@ class UpdateService {
 
     final data = json.decode(response.body);
     final latestVersion = data['tag_name'] as String;
-    final asset = _findWindowsAsset(data['assets'] as List);
 
-    if (asset == null) return null;
+    final currentVersion = await getCurrentVersion();
+    if (!isNewerVersion(latestVersion, currentVersion)) return null;
 
-    final downloadUrl = asset['browser_download_url'] as String;
-    final digest = asset['digest'] as String?;
-    final sha256 = digest != null && digest.startsWith('sha256:')
-        ? digest.substring('sha256:'.length)
-        : null;
-
-    if (_isNewerVersion(latestVersion, currentVersion)) {
-      return UpdateInfo(
-        version: latestVersion,
-        downloadUrl: downloadUrl,
-        sha256: sha256,
-        releaseNotes: data['body'] as String? ?? '',
-        publishedAt: DateTime.parse(data['published_at'] as String),
-      );
+    final asset = findWindowsAsset(data['assets'] as List);
+    if (asset == null) {
+      throw Exception(
+          'El release $latestVersion no incluye instalador Windows (.zip)');
     }
-    return null;
+
+    final downloadUrl = asset['browser_download_url'] as String?;
+    final digest = asset['digest'] as String?;
+    if (digest == null ||
+        !digest.startsWith('sha256:') ||
+        digest.length <= 'sha256:'.length) {
+      throw Exception(
+          'El release $latestVersion no incluye hash SHA-256 (digest) verificable');
+    }
+    if (downloadUrl == null) {
+      throw Exception('El asset de Windows no tiene URL de descarga');
+    }
+
+    return UpdateInfo(
+      version: latestVersion,
+      downloadUrl: downloadUrl,
+      sha256: digest.substring('sha256:'.length),
+      releaseNotes: data['body'] as String? ?? '',
+      publishedAt: DateTime.parse(data['published_at'] as String),
+    );
   }
 
   /// Busca el asset .zip de Windows en el release
-  static Map<String, dynamic>? _findWindowsAsset(List assets) {
+  static Map<String, dynamic>? findWindowsAsset(List assets) {
+    Map<String, dynamic>? fallback;
     for (final asset in assets) {
       final map = asset as Map<String, dynamic>;
-      final name = (map['name'] as String).toLowerCase();
-      if (name.endsWith('.zip') && name.contains('windows')) {
-        return map;
-      }
+      final name = (map['name'] as String? ?? '').toLowerCase();
+      if (!name.endsWith('.zip')) continue;
+      if (name.contains('windows') || name.contains('win')) return map;
+      fallback ??= map;
     }
-    return null;
+    return fallback;
   }
 
   /// Compara versiones (formato: v1.0.0 o 1.0.0). Tolera tags raros.
-  static bool _isNewerVersion(String latest, String current) {
+  static bool isNewerVersion(String latest, String current) {
     List<int> parse(String v) => v
         .replaceFirst(RegExp(r'^v'), '')
         .split(RegExp(r'[.+-]'))
@@ -85,39 +99,55 @@ class UpdateService {
     Function(double)? onProgress, {
     String? expectedSha256,
   }) async {
+    if (expectedSha256 == null || expectedSha256.isEmpty) return null;
+
+    final tempDir = await getTemporaryDirectory();
+    final zipFile = File('${tempDir.path}/update.zip');
+    final client = http.Client();
+    IOSink? sink;
     try {
-      final client = http.Client();
-      try {
-        final request = http.Request('GET', Uri.parse(downloadUrl));
-        final response = await client.send(request);
-        if (response.statusCode != 200) return null;
+      final request = http.Request('GET', Uri.parse(downloadUrl));
+      final response = await client.send(request);
+      if (response.statusCode != 200) return null;
 
-        final total = response.contentLength ?? 0;
-        final bytes = <int>[];
-        await for (final chunk in response.stream) {
-          bytes.addAll(chunk);
-          if (total > 0 && onProgress != null) {
-            onProgress(bytes.length / total);
-          }
+      await zipFile.parent.create(recursive: true);
+      sink = zipFile.openWrite();
+      final total = response.contentLength ?? 0;
+      var received = 0;
+      final digestSink = _DigestSink();
+      final hashSink = sha256.startChunkedConversion(digestSink);
+
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        hashSink.add(chunk);
+        received += chunk.length;
+        if (total > 0 && onProgress != null) {
+          onProgress(received / total);
         }
-        if (onProgress != null) onProgress(1.0);
-
-        if (expectedSha256 != null && expectedSha256.isNotEmpty) {
-          final actual = sha256.convert(bytes).toString();
-          if (actual.toLowerCase() != expectedSha256.toLowerCase()) {
-            return null;
-          }
-        }
-
-        final tempDir = await getTemporaryDirectory();
-        final zipFile = File('${tempDir.path}/update.zip');
-        await zipFile.writeAsBytes(bytes);
-        return zipFile;
-      } finally {
-        client.close();
       }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      hashSink.close();
+
+      if (digestSink.value.toString().toLowerCase() !=
+          expectedSha256.toLowerCase()) {
+        await zipFile.delete();
+        return null;
+      }
+
+      if (onProgress != null) onProgress(1.0);
+      return zipFile;
     } catch (e) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        if (await zipFile.exists()) await zipFile.delete();
+      } catch (_) {}
       return null;
+    } finally {
+      client.close();
     }
   }
 
@@ -127,6 +157,20 @@ class UpdateService {
     if (await canLaunchUrl(url)) {
       await launchUrl(url, mode: LaunchMode.externalApplication);
     }
+  }
+
+  /// Normaliza y valida una entrada del ZIP (evita zip-slip).
+  static String normalizeZipEntryPath(String rawName) {
+    final raw = rawName.replaceAll('\\', '/');
+    final normalized = p.posix.normalize(raw);
+    if (normalized.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(raw) ||
+        normalized == '..' ||
+        normalized.startsWith('../') ||
+        normalized.split('/').contains('..')) {
+      throw const FormatException('Ruta insegura en el ZIP');
+    }
+    return normalized;
   }
 
   /// Instala la actualización (extrae el ZIP y reemplaza todos los archivos)
@@ -149,20 +193,8 @@ class UpdateService {
       final archive = ZipDecoder().decodeBytes(bytes);
 
       for (final file in archive) {
-        final rawName = file.name.replaceAll('\\', '/');
-        final normalized = p.posix.normalize(rawName);
-        if (normalized.startsWith('/') ||
-            RegExp(r'^[A-Za-z]:').hasMatch(rawName) ||
-            normalized == '..' ||
-            normalized.startsWith('../') ||
-            normalized.split('/').contains('..')) {
-          throw const FormatException('Ruta insegura en el ZIP');
-        }
+        final normalized = normalizeZipEntryPath(file.name);
         final outputPath = p.join(extractDir.path, normalized);
-        if (!p.isWithin(extractDir.path, outputPath) &&
-            outputPath != extractDir.path) {
-          throw const FormatException('Ruta fuera del directorio de extracción');
-        }
         if (file.isFile) {
           final data = file.content as List<int>;
           final outputFile = File(outputPath);
@@ -173,7 +205,11 @@ class UpdateService {
         }
       }
 
-      // Batch: respalda el exe, copia sin borrar data y restaura si falla
+      // Batch: respalda toda la instalación, copia y restaura si falla
+      final backupDir = Directory('${tempDir.path}/update_backup');
+      if (await backupDir.exists()) {
+        await backupDir.delete(recursive: true);
+      }
       final batchScript = '''
 @echo off
 echo Actualizando Control de Cierre...
@@ -182,20 +218,26 @@ timeout /t 1 /nobreak > nul
 taskkill /F /IM "$currentExeName" 2>nul
 timeout /t 2 /nobreak > nul
 
-if exist "$currentExePath" copy /Y "$currentExePath" "$currentExePath.bak" >nul
-
-xcopy /E /Y /I "${extractDir.path}\\*" "$currentDir\\"
+if exist "${backupDir.path}" rd /s /q "${backupDir.path}"
+xcopy /E /Y /I "$currentDir\\*" "${backupDir.path}" >nul
 if errorlevel 1 (
-  if exist "$currentExePath.bak" move /Y "$currentExePath.bak" "$currentExePath" >nul
+  echo No se pudo respaldar la instalacion
   start "" "$currentExePath"
   exit /b 1
 )
 
-del /f /q "$currentExePath.bak" 2>nul
+robocopy "${extractDir.path}" "$currentDir" /E /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 (
+  robocopy "${backupDir.path}" "$currentDir" /MIR /NFL /NDL /NJH /NJS /NP >nul
+  start "" "$currentExePath"
+  exit /b 1
+)
+
 start "" "$currentExePath"
 
 timeout /t 2 /nobreak > nul
 rd /s /q "${extractDir.path}" 2>nul
+rd /s /q "${backupDir.path}" 2>nul
 del /f /q "${zipFile.path}" 2>nul
 del "%~f0"
 ''';
@@ -215,6 +257,19 @@ del "%~f0"
       return false;
     }
   }
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? _value;
+  Digest get value => _value!;
+
+  @override
+  void add(Digest data) {
+    _value = data;
+  }
+
+  @override
+  void close() {}
 }
 
 class UpdateInfo {

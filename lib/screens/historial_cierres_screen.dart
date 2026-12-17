@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../models/cierre_caja.dart';
@@ -37,41 +37,42 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
   }
 
   Future<void> _cargarCierres() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
       final cierres = await _db.getAllCierres();
 
-      // Filtrar por fecha si se han seleccionado
+      // Filtrar por fecha si se han seleccionado (fin exclusivo al día siguiente)
       List<CierreCaja> cierresFiltrados = cierres;
       if (_fechaInicio != null || _fechaFin != null) {
+        final finExclusivo = _fechaFin?.add(const Duration(days: 1));
         cierresFiltrados = cierres.where((cierre) {
           if (_fechaInicio != null && cierre.fecha.isBefore(_fechaInicio!)) {
             return false;
           }
-          if (_fechaFin != null &&
-              cierre.fecha.isAfter(_fechaFin!.add(const Duration(days: 1)))) {
+          if (finExclusivo != null && !cierre.fecha.isBefore(finExclusivo)) {
             return false;
           }
           return true;
         }).toList();
       }
 
+      if (!mounted) return;
       setState(() {
         _cierres = cierresFiltrados;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar cierres: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al cargar cierres: $e')),
+      );
     }
   }
 
-  Future<void> _seleccionarFecha(BuildContext context, bool esInicio) async {
+  Future<void> _seleccionarFecha(bool esInicio) async {
     final fecha = await showDatePicker(
       context: context,
       initialDate: esInicio
@@ -82,19 +83,39 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
       locale: const Locale('es', 'CL'),
     );
 
-    if (fecha != null) {
-      setState(() {
-        if (esInicio) {
-          _fechaInicio = fecha;
-        } else {
-          _fechaFin = fecha;
-        }
-      });
-      await _cargarCierres();
+    if (!mounted || fecha == null) return;
+    if (!esInicio &&
+        _fechaInicio != null &&
+        fecha.isBefore(_fechaInicio!)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('La fecha fin no puede ser anterior a la fecha inicio'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
     }
+    if (esInicio && _fechaFin != null && fecha.isAfter(_fechaFin!)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('La fecha inicio no puede ser posterior a la fecha fin'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (esInicio) {
+        _fechaInicio = fecha;
+      } else {
+        _fechaFin = fecha;
+      }
+    });
+    await _cargarCierres();
   }
 
   Future<void> _limpiarFiltros() async {
+    if (!mounted) return;
     setState(() {
       _fechaInicio = null;
       _fechaFin = null;
@@ -103,16 +124,15 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
   }
 
   Future<void> _editarCierre(CierreCaja cierre) async {
-    final resultado = await Navigator.push<bool>(
+    await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (context) => EditarCierreScreen(cierre: cierre),
       ),
     );
 
-    if (resultado == true) {
-      await _cargarCierres();
-    }
+    if (!mounted) return;
+    await _cargarCierres();
   }
 
   Future<void> _verCorrecciones(CierreCaja cierre) async {
@@ -230,15 +250,25 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
         String nombreDoc =
             'Cierre_${cierre.numeroSesion}_Doc${i + 1}_${DateFormat('ddMMyyyy').format(cierre.fecha)}.pdf';
 
-        await Printing.layoutPdf(
+        final impreso = await Printing.layoutPdf(
           onLayout: (format) async => doc.save(),
           name: nombreDoc,
         );
+        if (!impreso) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Impresión cancelada'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+          return;
+        }
       }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PDF generado y guardado exitosamente')),
+        const SnackBar(content: Text('Documentos enviados a impresora')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -279,7 +309,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
       final otros = [...otrosEntrada, ...otrosSalida];
 
       // Generar y guardar PDF
-      await PdfService.generarYGuardarPdf(
+      final rutasGuardadas = await PdfService.generarYGuardarPdf(
         cierre,
         facturas,
         boletasCredito,
@@ -360,30 +390,51 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
         mostrarCorrecciones: false, // No mostrar correcciones en reimpresión
       );
 
-      if (impresora != null) {
+      if (documentos.isNotEmpty && impresora != null) {
         // Imprimir cada documento generado
         for (int i = 0; i < documentos.length; i++) {
           final doc = documentos[i];
           String nombreDoc = 'Cierre_Sesion${cierre.numeroSesion}_Doc${i + 1}';
 
-          await Printing.directPrintPdf(
+          final impreso = await Printing.directPrintPdf(
             printer: impresora,
             onLayout: (format) async => doc.save(),
             name: nombreDoc,
           );
+          if (!impreso) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Error al enviar a impresora'),
+                backgroundColor: Colors.red,
+              ),
+            );
+            return;
+          }
         }
 
         if (!mounted) return;
+        final guardado = rutasGuardadas.isNotEmpty
+            ? 'PDF guardado en ${rutasGuardadas.length} ubicación(es)'
+            : 'PDF no guardado: sin rutas configuradas';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Impreso en ${impresora.name} y PDF guardado')),
+            content: Text('Impreso en ${impresora.name}. $guardado'),
+            backgroundColor: rutasGuardadas.isNotEmpty
+                ? null
+                : Colors.orange,
+          ),
         );
-      } else {
+      } else if (impresora == null) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'No hay impresora configurada. PDF guardado exitosamente.')),
+          SnackBar(
+            content: Text(rutasGuardadas.isNotEmpty
+                ? 'Sin impresora configurada. PDF guardado en ${rutasGuardadas.length} ubicación(es).'
+                : 'Sin impresora ni rutas configuradas.'),
+            backgroundColor:
+                rutasGuardadas.isNotEmpty ? null : Colors.orange,
+          ),
         );
       }
     } catch (e) {
@@ -496,7 +547,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
                           ? 'Desde: ${_dateFormat.format(_fechaInicio!)}'
                           : 'Fecha inicio',
                     ),
-                    onPressed: () => _seleccionarFecha(context, true),
+                    onPressed: () => _seleccionarFecha(true),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -508,7 +559,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
                           ? 'Hasta: ${_dateFormat.format(_fechaFin!)}'
                           : 'Fecha fin',
                     ),
-                    onPressed: () => _seleccionarFecha(context, false),
+                    onPressed: () => _seleccionarFecha(false),
                   ),
                 ),
               ],

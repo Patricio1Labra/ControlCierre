@@ -170,13 +170,13 @@ class GoogleDriveService {
         return null;
       }
 
-      await logger.info('GoogleDrive', 'Subiendo archivo: $nombreArchivo (${pdfBytes.length} bytes)');
+      await logger.info('GoogleDrive', 'Subiendo archivo (${pdfBytes.length} bytes)');
 
       // Si hay subcarpetas, crear la estructura jerárquica
       String? carpetaFinal = carpetaId;
 
       if (rutaSubcarpetas != null && rutaSubcarpetas.isNotEmpty) {
-        await logger.info('GoogleDrive', 'Creando estructura de carpetas: $rutaSubcarpetas');
+        await logger.info('GoogleDrive', 'Creando estructura de carpetas');
 
         // Dividir la ruta en carpetas individuales
         final carpetas = rutaSubcarpetas.split('/').where((c) => c.isNotEmpty).toList();
@@ -189,7 +189,7 @@ class GoogleDriveService {
           );
 
           if (carpetaFinal == null) {
-            await logger.error('GoogleDrive', 'No se pudo crear la carpeta: $nombreCarpeta');
+            await logger.error('GoogleDrive', 'No se pudo crear una carpeta de destino');
             return null;
           }
         }
@@ -202,7 +202,7 @@ class GoogleDriveService {
 
       // Si hay carpeta final, especificarla como parent
       if (carpetaFinal != null && carpetaFinal.isNotEmpty) {
-        await logger.info('GoogleDrive', 'Usando carpeta ID: $carpetaFinal');
+        await logger.info('GoogleDrive', 'Usando carpeta de destino configurada');
         driveFile.parents = [carpetaFinal];
       }
 
@@ -222,9 +222,7 @@ class GoogleDriveService {
       );
 
       await logger.info('GoogleDrive', 'Archivo subido exitosamente. ID: ${response.id}');
-      if (response.webViewLink != null) {
-        await logger.info('GoogleDrive', 'Link: ${response.webViewLink}');
-      }
+      // No registrar el enlace ni rutas con datos personales
       return response.id;
     } catch (e, stackTrace) {
       await logger.error('GoogleDrive', 'Error al subir PDF: $e', error: e, stackTrace: stackTrace);
@@ -248,7 +246,7 @@ class GoogleDriveService {
         return null;
       }
 
-      await logger.info('GoogleDrive', 'Creando carpeta: $nombreCarpeta');
+      await logger.info('GoogleDrive', 'Creando carpeta de destino');
 
       final driveFolder = drive.File()
         ..name = nombreCarpeta
@@ -260,7 +258,7 @@ class GoogleDriveService {
 
       final response = await _driveApi!.files.create(driveFolder);
 
-      await logger.info('GoogleDrive', 'Carpeta creada exitosamente. ID: ${response.id}');
+      await logger.info('GoogleDrive', 'Carpeta creada exitosamente');
       return response.id;
     } catch (e, stackTrace) {
       await logger.error('GoogleDrive', 'Error al crear carpeta: $e', error: e, stackTrace: stackTrace);
@@ -329,12 +327,12 @@ class GoogleDriveService {
     );
 
     if (carpetaId != null) {
-      await logger.debug('GoogleDrive', 'Carpeta "$nombreCarpeta" ya existe: $carpetaId');
+      await logger.debug('GoogleDrive', 'Carpeta de destino ya existe');
       return carpetaId;
     }
 
     // Si no existe, crearla
-    await logger.debug('GoogleDrive', 'Carpeta "$nombreCarpeta" no existe, creando...');
+    await logger.debug('GoogleDrive', 'Carpeta de destino no existe, creando...');
     return await crearCarpeta(
       nombreCarpeta: nombreCarpeta,
       parentId: parentId,

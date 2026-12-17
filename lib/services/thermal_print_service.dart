@@ -10,15 +10,12 @@ import '../models/correccion_cierre.dart';
 import '../models/tarjeta.dart';
 import '../models/configuracion_impresion.dart';
 import 'logger_service.dart';
+import 'cierre_totales.dart';
+import '../utils/formato_moneda.dart' as formato;
 import 'pdf_theme.dart';
 
 class ThermalPrintService {
   static final _dateFormat = DateFormat('dd/MM/yyyy HH:mm');
-
-  static String _formatCurrency(double value) {
-    final formatter = NumberFormat('#,##0', 'es_CL');
-    return '\$${formatter.format(value)}';
-  }
 
   /// Genera un PDF para impresión térmica de 80mm con solo el resumen
   static Future<pw.Document> generarTicketResumen(
@@ -38,46 +35,32 @@ class ThermalPrintService {
   ) async {
     final pdf = pw.Document(theme: await PdfTheme.load());
 
-    // Calcular totales por componente sobre todas las facturas
-
-    final totalFacturasCredito =
-        facturas.fold<double>(0, (sum, f) => sum + f.montoCredito);
-    final totalBoletasCredito =
-        boletasCredito.fold<double>(0, (sum, b) => sum + b.monto);
-    final totalPagos = pagos.fold<double>(0, (sum, p) => sum + p.monto);
-    final totalTransferencias =
-        transferencias.fold<double>(0, (sum, t) => sum + t.monto);
-    final totalCheques = cheques.fold<double>(0, (sum, c) => sum + c.monto);
-    final totalDepositos = depositos.fold<double>(0, (sum, d) => sum + d.monto);
-    final totalNotasCredito =
-        notasCredito.fold<double>(0, (sum, n) => sum + n.monto);
-    final totalTarjetasIndividuales =
-        tarjetas.fold<double>(0, (sum, t) => sum + t.monto);
-    final totalOtrosEntrada =
-        otrosEntrada.fold<double>(0, (sum, o) => sum + o.monto);
-    final totalOtrosSalida =
-        otrosSalida.fold<double>(0, (sum, o) => sum + o.monto);
-    // Si hay tarjetas individuales, usar su total; sino usar los valores manuales (POS + Pago)
-    final totalTarjetas = tarjetas.isNotEmpty
-        ? totalTarjetasIndividuales
-        : (cierre.tarjetas + cierre.tarjetasPago);
-
-    // Cálculos del resumen
-    // INGRESOS: depositos, boletas credito, facturas credito, cheques, transferencias, notas de credito, tarjetas, efectivo, otros entrada
-    final ingresosTotales = totalDepositos +
-        totalBoletasCredito +
-        totalFacturasCredito +
-        totalCheques +
-        totalTransferencias +
-        totalNotasCredito +
-        totalTarjetas +
-        cierre.efectivo +
-        totalOtrosEntrada;
-
-    // SALIDAS: pagos, fondo caja (apertura), otros salida
-    final salidasTotales = totalPagos + cierre.aperturaCaja + totalOtrosSalida;
-
-    final total = ingresosTotales - salidasTotales;
+    final totales = CierreTotales.calcular(
+      cierre: cierre,
+      facturas: facturas,
+      boletasCredito: boletasCredito,
+      pagos: pagos,
+      transferencias: transferencias,
+      cheques: cheques,
+      depositos: depositos,
+      notasCredito: notasCredito,
+      tarjetas: tarjetas,
+      otrosEntrada: otrosEntrada,
+      otrosSalida: otrosSalida,
+    );
+    final totalDepositos = totales.totalDepositos;
+    final totalBoletasCredito = totales.totalBoletasCredito;
+    final totalFacturasCredito = totales.totalFacturasCredito;
+    final totalCheques = totales.totalCheques;
+    final totalTransferencias = totales.totalTransferencias;
+    final totalNotasCredito = totales.totalNotasCredito;
+    final totalOtrosEntrada = totales.totalOtrosEntrada;
+    final totalOtrosSalida = totales.totalOtrosSalida;
+    final totalPagos = totales.totalPagos;
+    final totalTarjetas = totales.totalTarjetas;
+    final ingresosTotales = totales.ingresosTotales;
+    final salidasTotales = totales.salidasTotales;
+    final total = totales.total;
 
     // Formato de papel térmico 80mm (ancho: 72mm de impresión efectiva)
     const pdfPageFormat = PdfPageFormat(
@@ -130,21 +113,21 @@ class ThermalPrintService {
               style: const pw.TextStyle(
                   fontSize: 9, fontWeight: pw.FontWeight.bold),
             ),
-            _buildLineaThermal('Depósitos:', _formatCurrency(totalDepositos)),
+            _buildLineaThermal('Depósitos:', formato.formatCurrency(totalDepositos)),
             _buildLineaThermal(
-                'Boletas a Crédito:', _formatCurrency(totalBoletasCredito)),
+                'Boletas a Crédito:', formato.formatCurrency(totalBoletasCredito)),
             _buildLineaThermal(
-                'Facturas Crédito:', _formatCurrency(totalFacturasCredito)),
-            _buildLineaThermal('Cheques:', _formatCurrency(totalCheques)),
+                'Facturas Crédito:', formato.formatCurrency(totalFacturasCredito)),
+            _buildLineaThermal('Cheques:', formato.formatCurrency(totalCheques)),
             _buildLineaThermal(
-                'Transferencias:', _formatCurrency(totalTransferencias)),
+                'Transferencias:', formato.formatCurrency(totalTransferencias)),
             _buildLineaThermal(
-                'Notas de Crédito:', _formatCurrency(totalNotasCredito)),
+                'Notas de Crédito:', formato.formatCurrency(totalNotasCredito)),
 
             // Otros con desglose
             if (otrosEntrada.isNotEmpty) ...[
               pw.SizedBox(height: 2),
-              _buildLineaThermal('Otros:', _formatCurrency(totalOtrosEntrada)),
+              _buildLineaThermal('Otros:', formato.formatCurrency(totalOtrosEntrada)),
               ...otrosEntrada.map((o) => pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -164,7 +147,7 @@ class ThermalPrintService {
                         child: pw.Padding(
                           padding: const pw.EdgeInsets.only(right: 20),
                           child: pw.Text(
-                            _formatCurrency(o.monto),
+                            formato.formatCurrency(o.monto),
                             textAlign: pw.TextAlign.right,
                             style: const pw.TextStyle(
                                 fontSize: 7, fontStyle: pw.FontStyle.italic),
@@ -185,27 +168,27 @@ class ThermalPrintService {
               ),
               ...tarjetas.map((t) => _buildLineaThermal(
                     '  ${t.numero}',
-                    _formatCurrency(t.monto),
+                    formato.formatCurrency(t.monto),
                     fontSize: 7,
                   )),
               _buildLineaThermal(
                 'Total Tarjetas:',
-                _formatCurrency(totalTarjetas),
+                formato.formatCurrency(totalTarjetas),
                 fontSize: 8,
               ),
             ] else ...[
               _buildLineaThermal(
-                  'Tarjetas Venta:', _formatCurrency(cierre.tarjetas)),
+                  'Tarjetas Venta:', formato.formatCurrency(cierre.tarjetas)),
               if (cierre.tarjetasPago > 0)
                 _buildLineaThermal(
-                    'Tarjetas Pago:', _formatCurrency(cierre.tarjetasPago)),
+                    'Tarjetas Pago:', formato.formatCurrency(cierre.tarjetasPago)),
             ],
 
-            _buildLineaThermal('Efectivo:', _formatCurrency(cierre.efectivo)),
+            _buildLineaThermal('Efectivo:', formato.formatCurrency(cierre.efectivo)),
             pw.Divider(thickness: 0.5),
             _buildLineaThermal(
               'TOTAL INGRESOS:',
-              _formatCurrency(ingresosTotales),
+              formato.formatCurrency(ingresosTotales),
               bold: true,
               fontSize: 9,
             ),
@@ -218,14 +201,14 @@ class ThermalPrintService {
               style: const pw.TextStyle(
                   fontSize: 9, fontWeight: pw.FontWeight.bold),
             ),
-            _buildLineaThermal('Pagos:', _formatCurrency(totalPagos)),
+            _buildLineaThermal('Pagos:', formato.formatCurrency(totalPagos)),
             _buildLineaThermal(
-                'Fondo Caja:', _formatCurrency(cierre.aperturaCaja)),
+                'Fondo Caja:', formato.formatCurrency(cierre.aperturaCaja)),
 
             // Otros con desglose
             if (otrosSalida.isNotEmpty) ...[
               pw.SizedBox(height: 2),
-              _buildLineaThermal('Otros:', _formatCurrency(totalOtrosSalida)),
+              _buildLineaThermal('Otros:', formato.formatCurrency(totalOtrosSalida)),
               ...otrosSalida.map((o) => pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -245,7 +228,7 @@ class ThermalPrintService {
                         child: pw.Padding(
                           padding: const pw.EdgeInsets.only(right: 20),
                           child: pw.Text(
-                            _formatCurrency(o.monto),
+                            formato.formatCurrency(o.monto),
                             textAlign: pw.TextAlign.right,
                             style: const pw.TextStyle(
                                 fontSize: 7, fontStyle: pw.FontStyle.italic),
@@ -259,7 +242,7 @@ class ThermalPrintService {
             pw.Divider(thickness: 0.5),
             _buildLineaThermal(
               'TOTAL SALIDAS:',
-              _formatCurrency(salidasTotales),
+              formato.formatCurrency(salidasTotales),
               bold: true,
               fontSize: 9,
             ),
@@ -272,7 +255,7 @@ class ThermalPrintService {
             pw.Divider(thickness: 1),
             _buildLineaThermal(
               'TOTAL:',
-              _formatCurrency(total),
+              formato.formatCurrency(total),
               bold: true,
               fontSize: 10,
             ),
@@ -388,7 +371,7 @@ class ThermalPrintService {
             pw.SizedBox(height: 2),
             ...facturasContado.map((f) => _buildLineaThermal(
                   f.numero,
-                  _formatCurrency(f.montoContado),
+                  formato.formatCurrency(f.montoContado),
                   fontSize: 8,
                 )),
 
@@ -399,7 +382,7 @@ class ThermalPrintService {
             // Total
             _buildLineaThermal(
               'TOTAL CONTADO:',
-              _formatCurrency(totalFacturasContado),
+              formato.formatCurrency(totalFacturasContado),
               bold: true,
               fontSize: 10,
             ),
@@ -488,7 +471,7 @@ class ThermalPrintService {
             pw.SizedBox(height: 2),
             ...facturasCredito.map((f) => _buildLineaThermal(
                   f.numero,
-                  _formatCurrency(f.montoCredito),
+                  formato.formatCurrency(f.montoCredito),
                   fontSize: 8,
                 )),
 
@@ -499,7 +482,7 @@ class ThermalPrintService {
             // Total
             _buildLineaThermal(
               'TOTAL CRÉDITO:',
-              _formatCurrency(totalFacturasCredito),
+              formato.formatCurrency(totalFacturasCredito),
               bold: true,
               fontSize: 10,
             ),
@@ -536,49 +519,25 @@ class ThermalPrintService {
   ) async {
     final pdf = pw.Document(theme: await PdfTheme.load());
 
-    // Calcular totales por componente sobre todas las facturas
+    final totales = CierreTotales.calcular(
+      cierre: cierre,
+      facturas: facturas,
+      boletasCredito: boletasCredito,
+      pagos: pagos,
+      transferencias: transferencias,
+      cheques: cheques,
+      depositos: depositos,
+      notasCredito: notasCredito,
+      tarjetas: tarjetas,
+      otrosEntrada: otrosEntrada,
+      otrosSalida: otrosSalida,
+    );
+    final totalDepositos = totales.totalDepositos;
+    final total = totales.total;
 
-    final totalFacturasCredito =
-        facturas.fold<double>(0, (sum, f) => sum + f.montoCredito);
-    final totalBoletasCredito =
-        boletasCredito.fold<double>(0, (sum, b) => sum + b.monto);
-    final totalPagos = pagos.fold<double>(0, (sum, p) => sum + p.monto);
-    final totalTransferencias =
-        transferencias.fold<double>(0, (sum, t) => sum + t.monto);
-    final totalCheques = cheques.fold<double>(0, (sum, c) => sum + c.monto);
-    final totalDepositos = depositos.fold<double>(0, (sum, d) => sum + d.monto);
-    final totalNotasCredito =
-        notasCredito.fold<double>(0, (sum, n) => sum + n.monto);
-    final totalTarjetasIndividuales =
-        tarjetas.fold<double>(0, (sum, t) => sum + t.monto);
-    final totalOtrosEntrada =
-        otrosEntrada.fold<double>(0, (sum, o) => sum + o.monto);
-    final totalOtrosSalida =
-        otrosSalida.fold<double>(0, (sum, o) => sum + o.monto);
-    // Si hay tarjetas individuales, usar su total; sino usar los valores manuales (POS + Pago)
-    final totalTarjetas = tarjetas.isNotEmpty
-        ? totalTarjetasIndividuales
-        : (cierre.tarjetas + cierre.tarjetasPago);
-
-    // Cálculos del resumen
-    // INGRESOS: depositos, boletas credito, facturas credito, cheques, transferencias, notas de credito, tarjetas, efectivo, otros entrada
-    final ingresosTotales = totalDepositos +
-        totalBoletasCredito +
-        totalFacturasCredito +
-        totalCheques +
-        totalTransferencias +
-        totalNotasCredito +
-        totalTarjetas +
-        cierre.efectivo +
-        totalOtrosEntrada;
-
-    // SALIDAS: pagos, fondo caja (apertura), otros salida
-    final salidasTotales = totalPagos + cierre.aperturaCaja + totalOtrosSalida;
-
-    final total = ingresosTotales - salidasTotales;
-
-    // Efectivo que entregó (restando 150.000)
-    final entrego = cierre.efectivo - 150000;
+    // Efectivo entregado: lo que queda tras dejar el fondo de apertura en caja
+    final entregoCalculado = cierre.efectivo - cierre.aperturaCaja;
+    final entrego = entregoCalculado < 0 ? 0.0 : entregoCalculado;
 
     const pdfPageFormat = PdfPageFormat(
       72 * PdfPageFormat.mm,
@@ -627,21 +586,21 @@ class ThermalPrintService {
             // Valores
             _buildLineaThermal(
               'Total:',
-              _formatCurrency(total),
+              formato.formatCurrency(total),
               bold: true,
               fontSize: 10,
             ),
             pw.SizedBox(height: 4),
             _buildLineaThermal(
               'Depósitos:',
-              _formatCurrency(totalDepositos),
+              formato.formatCurrency(totalDepositos),
               bold: true,
               fontSize: 10,
             ),
             pw.SizedBox(height: 4),
             _buildLineaThermal(
               'Entregó:',
-              _formatCurrency(entrego),
+              formato.formatCurrency(entrego),
               bold: true,
               fontSize: 10,
             ),
@@ -744,14 +703,14 @@ class ThermalPrintService {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(numeroDoc, style: const pw.TextStyle(fontSize: 8)),
-                    pw.Text(_formatCurrency(item.monto),
+                    pw.Text(formato.formatCurrency(item.monto),
                         style: const pw.TextStyle(fontSize: 8)),
                   ],
                 );
               }),
               pw.SizedBox(height: 2),
               _buildLineaThermal(
-                  'Subtotal Boletas:', _formatCurrency(totalBoletas),
+                  'Subtotal Boletas:', formato.formatCurrency(totalBoletas),
                   bold: true),
               pw.SizedBox(height: 4),
             ],
@@ -772,14 +731,14 @@ class ThermalPrintService {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(numeroDoc, style: const pw.TextStyle(fontSize: 8)),
-                    pw.Text(_formatCurrency(item.monto),
+                    pw.Text(formato.formatCurrency(item.monto),
                         style: const pw.TextStyle(fontSize: 8)),
                   ],
                 );
               }),
               pw.SizedBox(height: 2),
               _buildLineaThermal(
-                  'Subtotal Facturas:', _formatCurrency(totalFacturas),
+                  'Subtotal Facturas:', formato.formatCurrency(totalFacturas),
                   bold: true),
               pw.SizedBox(height: 4),
             ],
@@ -788,7 +747,7 @@ class ThermalPrintService {
             pw.SizedBox(height: 4),
 
             // TOTAL GENERAL
-            _buildLineaThermal('TOTAL DON JOSÉ:', _formatCurrency(totalGeneral),
+            _buildLineaThermal('TOTAL DON JOSÉ:', formato.formatCurrency(totalGeneral),
                 bold: true, fontSize: 10),
 
             pw.SizedBox(height: 8),
@@ -879,29 +838,39 @@ class ThermalPrintService {
           ? facturas
           : facturas.where((f) => !f.esMixto).toList();
 
-      // 1. Facturas de contado (si está habilitado)
+      // 1. Facturas de contado (si está habilitado y hay facturas)
       if (config.imprimirFacturasContado) {
-        await logger.debug('ThermalPrint', 'Generando ticket facturas contado');
-        final pdfContado = await generarTicketFacturasContado(
-          cierre,
-          facturasDetalle,
-          nombreCaja,
-        );
-        documentos.add(pdfContado);
+        if (facturasDetalle.any((f) => f.esContado)) {
+          await logger.debug('ThermalPrint', 'Generando ticket facturas contado');
+          final pdfContado = await generarTicketFacturasContado(
+            cierre,
+            facturasDetalle,
+            nombreCaja,
+          );
+          documentos.add(pdfContado);
+        } else {
+          await logger.debug('ThermalPrint',
+              'Facturas contado: sin datos, no se genera documento');
+        }
       } else {
         await logger.debug(
             'ThermalPrint', 'Facturas contado: deshabilitado en configuración');
       }
 
-      // 2. Facturas a crédito (si está habilitado)
+      // 2. Facturas a crédito (si está habilitado y hay facturas)
       if (config.imprimirFacturasCredito) {
-        await logger.debug('ThermalPrint', 'Generando ticket facturas crédito');
-        final pdfCredito = await generarTicketFacturasCredito(
-          cierre,
-          facturasDetalle,
-          nombreCaja,
-        );
-        documentos.add(pdfCredito);
+        if (facturasDetalle.any((f) => f.esCredito)) {
+          await logger.debug('ThermalPrint', 'Generando ticket facturas crédito');
+          final pdfCredito = await generarTicketFacturasCredito(
+            cierre,
+            facturasDetalle,
+            nombreCaja,
+          );
+          documentos.add(pdfCredito);
+        } else {
+          await logger.debug('ThermalPrint',
+              'Facturas crédito: sin datos, no se genera documento');
+        }
       } else {
         await logger.debug(
             'ThermalPrint', 'Facturas crédito: deshabilitado en configuración');

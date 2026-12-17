@@ -1,12 +1,13 @@
 import 'dart:io';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter/gestures.dart';
 
 import 'package:flutter/services.dart';
 import '../utils/peso_input_formatter.dart';
+import '../utils/validaciones.dart' as validaciones;
 
 import 'package:intl/intl.dart';
 
@@ -25,6 +26,8 @@ import '../models/pago.dart';
 import '../models/movimiento_simple.dart';
 
 import '../models/tarjeta.dart';
+
+import '../models/configuracion_impresion.dart';
 
 import '../services/database_service.dart';
 
@@ -239,45 +242,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     ));
   }
 
-  bool _validarRut(String rut) {
-    // Eliminar puntos y guión
+  bool _validarRut(String rut) => validaciones.validarRut(rut);
 
-    String rutLimpio = rut.replaceAll('.', '').replaceAll('-', '');
-
-    if (rutLimpio.length < 2) return false;
-
-    // Separar número y dígito verificador
-
-    String dv = rutLimpio[rutLimpio.length - 1].toUpperCase();
-
-    String numero = rutLimpio.substring(0, rutLimpio.length - 1);
-
-    // Validar que el número sea numérico
-
-    if (int.tryParse(numero) == null) return false;
-
-    // Calcular dígito verificador
-
-    int suma = 0;
-
-    int multiplicador = 2;
-
-    for (int i = numero.length - 1; i >= 0; i--) {
-      suma += int.parse(numero[i]) * multiplicador;
-
-      multiplicador = multiplicador == 7 ? 2 : multiplicador + 1;
-    }
-
-    int resto = suma % 11;
-
-    String dvCalculado = resto == 0
-        ? '0'
-        : resto == 1
-            ? 'K'
-            : (11 - resto).toString();
-
-    return dv == dvCalculado;
-  }
+  bool _validarHora(String hora) => validaciones.validarHora(hora);
 
   CierreCaja? _cierreActual;
 
@@ -302,6 +269,28 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   List<MovimientoSimple> _donJose = [];
 
   List<Tarjeta> _tarjetas = [];
+
+  final _facturaNumeroController = TextEditingController();
+  final _facturaContadoController = TextEditingController();
+  final _facturaCreditoController = TextEditingController();
+  final _boletaRutController = TextEditingController();
+  final _boletaMontoController = TextEditingController();
+  final _pagoRutController = TextEditingController();
+  final _pagoMontoController = TextEditingController();
+  final _transferenciaMontoController = TextEditingController();
+  final _transferenciaNumeroController = TextEditingController();
+  final _chequeNumeroController = TextEditingController();
+  final _chequeRutController = TextEditingController();
+  final _chequeMontoController = TextEditingController();
+  final _depositoMontoController = TextEditingController();
+  final _depositoHoraController = TextEditingController();
+  final _notaNumeroController = TextEditingController();
+  final _notaMontoController = TextEditingController();
+  final _otrosMotivoController = TextEditingController();
+  final _otrosMontoController = TextEditingController();
+  final _donJoseNumeroController = TextEditingController();
+  final _donJoseMontoController = TextEditingController();
+  final _panelListasScrollController = ScrollController();
 
   // Configuraciones
 
@@ -355,9 +344,13 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   void initState() {
     super.initState();
 
-    _cargarPreferencias();
+    _inicializar();
+  }
 
-    _cargarCierreActual();
+  Future<void> _inicializar() async {
+    await _cargarPreferencias();
+    if (!mounted) return;
+    await _cargarCierreActual();
   }
 
   Future<void> _cargarPreferencias() async {
@@ -374,6 +367,8 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     final printerName = await PreferencesService.getPrinterName();
 
     final panelesVisibles = await PreferencesService.getPanelesVisibles();
+
+    if (!mounted) return;
 
     setState(() {
       _modoFerreteria = modoFerreteria;
@@ -415,6 +410,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
       cierre = await _db.getCierre(id);
     }
 
+    if (!mounted) return;
     if (cierre != null) {
       setState(() {
         _cierreActual = cierre;
@@ -476,8 +472,11 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
       ),
     );
 
+    final aperturaTexto = aperturaCajaController.text;
+    aperturaCajaController.dispose();
+
     if (resultado == true) {
-      final apertura = _monto(aperturaCajaController.text);
+      final apertura = _monto(aperturaTexto);
 
       final hoy = DateTime.now();
 
@@ -490,6 +489,8 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
       ));
 
       final nuevoCierre = await _db.getCierre(id);
+
+      if (!mounted) return;
 
       if (nuevoCierre != null) {
         setState(() {
@@ -539,6 +540,8 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
     final tarjetas = await _db.getTarjetasByCierre(_cierreActual!.id!);
 
+    if (!mounted) return;
+
     setState(() {
       _facturas = facturas;
 
@@ -566,6 +569,27 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
   @override
   void dispose() {
+    _facturaNumeroController.dispose();
+    _facturaContadoController.dispose();
+    _facturaCreditoController.dispose();
+    _boletaRutController.dispose();
+    _boletaMontoController.dispose();
+    _pagoRutController.dispose();
+    _pagoMontoController.dispose();
+    _transferenciaMontoController.dispose();
+    _transferenciaNumeroController.dispose();
+    _chequeNumeroController.dispose();
+    _chequeRutController.dispose();
+    _chequeMontoController.dispose();
+    _depositoMontoController.dispose();
+    _depositoHoraController.dispose();
+    _notaNumeroController.dispose();
+    _notaMontoController.dispose();
+    _otrosMotivoController.dispose();
+    _otrosMontoController.dispose();
+    _donJoseNumeroController.dispose();
+    _donJoseMontoController.dispose();
+    _panelListasScrollController.dispose();
     super.dispose();
   }
 
@@ -709,10 +733,10 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioFactura() {
-    final numeroController = TextEditingController();
+    final numeroController = _facturaNumeroController;
 
-    final montoContadoController = TextEditingController();
-    final montoCreditoController = TextEditingController();
+    final montoContadoController = _facturaContadoController;
+    final montoCreditoController = _facturaCreditoController;
 
     Future<void> agregar() => _runAlta(() async {
           final numero = numeroController.text.trim();
@@ -841,9 +865,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioBoletaCredito() {
-    final rutController = TextEditingController();
+    final rutController = _boletaRutController;
 
-    final montoController = TextEditingController();
+    final montoController = _boletaMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -926,9 +950,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioPago() {
-    final rutController = TextEditingController();
+    final rutController = _pagoRutController;
 
-    final montoController = TextEditingController();
+    final montoController = _pagoMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1011,9 +1035,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioTransferencia() {
-    final montoController = TextEditingController();
+    final montoController = _transferenciaMontoController;
 
-    final numeroBoletaFacturaController = TextEditingController();
+    final numeroBoletaFacturaController = _transferenciaNumeroController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1094,11 +1118,11 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioCheque() {
-    final numeroController = TextEditingController();
+    final numeroController = _chequeNumeroController;
 
-    final rutController = TextEditingController();
+    final rutController = _chequeRutController;
 
-    final montoController = TextEditingController();
+    final montoController = _chequeMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1199,13 +1223,17 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioDeposito() {
-    final montoController = TextEditingController();
-    final horaController = TextEditingController();
+    final montoController = _depositoMontoController;
+    final horaController = _depositoHoraController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
           if (monto <= 0) {
             _mostrarErrorAlta('El monto debe ser mayor a 0');
+            return;
+          }
+          if (!_validarHora(horaController.text.trim())) {
+            _mostrarErrorAlta('Hora inválida (use HH:mm)');
             return;
           }
           final movimiento = MovimientoSimple(
@@ -1281,9 +1309,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioNotaCredito() {
-    final numeroController = TextEditingController();
+    final numeroController = _notaNumeroController;
 
-    final montoController = TextEditingController();
+    final montoController = _notaMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1369,9 +1397,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioOtros() {
-    final motivoController = TextEditingController();
+    final motivoController = _otrosMotivoController;
 
-    final montoController = TextEditingController();
+    final montoController = _otrosMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1472,9 +1500,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildFormularioDonJose() {
-    final numeroController = TextEditingController();
+    final numeroController = _donJoseNumeroController;
 
-    final montoController = TextEditingController();
+    final montoController = _donJoseMontoController;
 
     Future<void> agregar() => _runAlta(() async {
           final monto = _monto(montoController.text);
@@ -1584,7 +1612,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   }
 
   Widget _buildPanelListas() {
-    final scrollController = ScrollController();
+    final scrollController = _panelListasScrollController;
 
     // Construir lista de tarjetas que tienen datos
 
@@ -1754,14 +1782,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarFactura(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarFactura(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -1824,14 +1852,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarBoleta(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarBoleta(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -1894,14 +1922,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarPago(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarPago(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -1983,14 +2011,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarMovimiento(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarMovimiento(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -2072,14 +2100,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarMovimiento(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarMovimiento(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -2127,14 +2155,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarMovimiento(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarMovimiento(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -2222,14 +2250,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarMovimiento(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarMovimiento(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -2271,14 +2299,14 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                               icon: const Icon(Icons.edit, size: 18),
                               onPressed: () => _editarMovimiento(item),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Editar',
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete, size: 18),
                               onPressed: () => _eliminarMovimiento(item.id!),
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               tooltip: 'Eliminar',
                             ),
                           ],
@@ -2715,6 +2743,16 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   );
                   return;
                 }
+                if (esDeposito && !_validarHora(horaController.text.trim())) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Hora inválida (use HH:mm)'),
+                      backgroundColor: Colors.red,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  return;
+                }
                 final rutTexto = rutController.text.trim();
                 final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
                 if (_tieneRut(movimiento.tipo) &&
@@ -2819,7 +2857,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     montoController.dispose();
     rutController.dispose();
     numeroController.dispose();
-    if (esDeposito) horaController.dispose();
+    horaController.dispose();
   }
 
   String _getTituloMovimiento(String tipo) {
@@ -2935,30 +2973,47 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
   Future<void> _mostrarDialogoConfiguracion() async {
     final nombreCajaController = TextEditingController(text: _nombreCaja);
-
-    // Cargar lista de impresoras disponibles
+    var nombreCaja = _nombreCaja;
+    var modoFerreteria = _modoFerreteria;
+    final panelesVisibles = Map<String, bool>.from(_panelesVisibles);
+    var rutaGuardadoLocal = _rutaGuardadoLocal;
+    var rutaGuardadoServidor = _rutaGuardadoServidor;
 
     List<Printer> printers = [];
-
-    String? selectedPrinter = _printerName.isEmpty ? null : _printerName;
-
+    ConfiguracionImpresion configuracionImpresion;
+    var appVersion = '';
     try {
+      configuracionImpresion = await _db.getConfiguracionImpresion();
       printers = await Printing.listPrinters();
-
-      if (printers.isNotEmpty && selectedPrinter == null) {
-        selectedPrinter = printers.first.name;
-      }
+      appVersion = await UpdateService.getCurrentVersion();
     } catch (e) {
-      // Si falla, continuar sin impresoras
+      nombreCajaController.dispose();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al cargar configuración: $e')),
+      );
+      return;
     }
 
-    // Cargar configuración de impresión
+    if (!mounted) {
+      nombreCajaController.dispose();
+      return;
+    }
 
-    var configuracionImpresion = await _db.getConfiguracionImpresion();
+    var usarImpresoraPorDefecto =
+        configuracionImpresion.usarImpresoraPorDefecto;
+    String? selectedPrinter = configuracionImpresion.impresoraNombre ??
+        (_printerName.isEmpty ? null : _printerName);
+    if (!usarImpresoraPorDefecto &&
+        printers.isNotEmpty &&
+        (selectedPrinter == null ||
+            !printers.any((p) => p.name == selectedPrinter))) {
+      selectedPrinter = printers
+          .firstWhere((p) => p.isDefault, orElse: () => printers.first)
+          .name;
+    }
 
-    if (!mounted) return;
-
-    await showDialog(
+    final accion = await showDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setStateDialog) {
@@ -2992,7 +3047,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         ),
                         onChanged: (value) {
                           setStateDialog(() {
-                            _nombreCaja = value;
+                            nombreCaja = value;
                           });
                         },
                       ),
@@ -3007,31 +3062,31 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         title: const Text('Modo Ferretería'),
                         subtitle:
                             const Text('Numeración automática de facturas'),
-                        value: _modoFerreteria,
+                        value: modoFerreteria,
                         onChanged: (value) {
                           setStateDialog(() {
-                            _modoFerreteria = value;
+                            modoFerreteria = value;
 
                             // Si se activa modo ferretería, ocultar Don José y mostrar todos los demás
 
                             if (value) {
-                              _panelesVisibles['factura'] = true;
+                              panelesVisibles['factura'] = true;
 
-                              _panelesVisibles['boleta_credito'] = true;
+                              panelesVisibles['boleta_credito'] = true;
 
-                              _panelesVisibles['pago'] = true;
+                              panelesVisibles['pago'] = true;
 
-                              _panelesVisibles['transferencia'] = true;
+                              panelesVisibles['transferencia'] = true;
 
-                              _panelesVisibles['cheque'] = true;
+                              panelesVisibles['cheque'] = true;
 
-                              _panelesVisibles['deposito'] = true;
+                              panelesVisibles['deposito'] = true;
 
-                              _panelesVisibles['nota_credito'] = true;
+                              panelesVisibles['nota_credito'] = true;
 
-                              _panelesVisibles['otros'] = true;
+                              panelesVisibles['otros'] = true;
 
-                              _panelesVisibles['don_jose'] = false;
+                              panelesVisibles['don_jose'] = false;
                             }
                           });
                         },
@@ -3047,91 +3102,91 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       const SizedBox(height: 12),
                       CheckboxListTile(
                         title: const Text('Factura'),
-                        value: _panelesVisibles['factura'],
+                        value: panelesVisibles['factura'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['factura'] = value ?? true;
+                            panelesVisibles['factura'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Boleta Crédito'),
-                        value: _panelesVisibles['boleta_credito'],
+                        value: panelesVisibles['boleta_credito'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['boleta_credito'] = value ?? true;
+                            panelesVisibles['boleta_credito'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Pago'),
-                        value: _panelesVisibles['pago'],
+                        value: panelesVisibles['pago'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['pago'] = value ?? true;
+                            panelesVisibles['pago'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Transferencia'),
-                        value: _panelesVisibles['transferencia'],
+                        value: panelesVisibles['transferencia'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['transferencia'] = value ?? true;
+                            panelesVisibles['transferencia'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Cheque'),
-                        value: _panelesVisibles['cheque'],
+                        value: panelesVisibles['cheque'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['cheque'] = value ?? true;
+                            panelesVisibles['cheque'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Depósito'),
-                        value: _panelesVisibles['deposito'],
+                        value: panelesVisibles['deposito'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['deposito'] = value ?? true;
+                            panelesVisibles['deposito'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Nota Crédito'),
-                        value: _panelesVisibles['nota_credito'],
+                        value: panelesVisibles['nota_credito'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['nota_credito'] = value ?? true;
+                            panelesVisibles['nota_credito'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
                       CheckboxListTile(
                         title: const Text('Otros'),
-                        value: _panelesVisibles['otros'],
+                        value: panelesVisibles['otros'],
                         onChanged: (value) {
                           setStateDialog(() {
-                            _panelesVisibles['otros'] = value ?? true;
+                            panelesVisibles['otros'] = value ?? true;
                           });
                         },
                         contentPadding: EdgeInsets.zero,
                       ),
-                      if (!_modoFerreteria)
+                      if (!modoFerreteria)
                         CheckboxListTile(
                           title: const Text('Don José'),
-                          value: _panelesVisibles['don_jose'],
+                          value: panelesVisibles['don_jose'],
                           onChanged: (value) {
                             setStateDialog(() {
-                              _panelesVisibles['don_jose'] = value ?? true;
+                              panelesVisibles['don_jose'] = value ?? true;
                             });
                           },
                           contentPadding: EdgeInsets.zero,
@@ -3191,6 +3246,26 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                                 size: 20, color: Colors.blue),
                             SizedBox(width: 8),
                             Text('Facturas a Crédito'),
+                          ],
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+
+                      CheckboxListTile(
+                        value: configuracionImpresion.imprimirFacturasMixtas,
+                        onChanged: (value) {
+                          setStateDialog(() {
+                            configuracionImpresion =
+                                configuracionImpresion.copyWith(
+                              imprimirFacturasMixtas: value ?? true,
+                            );
+                          });
+                        },
+                        title: const Row(
+                          children: [
+                            Icon(Icons.receipt, size: 20, color: Colors.blue),
+                            SizedBox(width: 8),
+                            Text('Facturas Mixtas'),
                           ],
                         ),
                         contentPadding: EdgeInsets.zero,
@@ -3261,16 +3336,35 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                       // Seleccionar impresora
 
-                      if (printers.isNotEmpty) ...[
-                        const Text('Impresora',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
+                      SwitchListTile(
+                        title: const Text('Usar impresora por defecto'),
+                        value:
+                            usarImpresoraPorDefecto || selectedPrinter == null,
+                        onChanged: (value) {
+                          setStateDialog(() {
+                            usarImpresoraPorDefecto = value;
+                            if (!usarImpresoraPorDefecto &&
+                                printers.isNotEmpty) {
+                              selectedPrinter = printers
+                                  .firstWhere((p) => p.isDefault,
+                                      orElse: () => printers.first)
+                                  .name;
+                            }
+                          });
+                        },
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      if (printers.isNotEmpty &&
+                          !(usarImpresoraPorDefecto ||
+                              selectedPrinter == null)) ...[
                         const SizedBox(height: 12),
                         DropdownButtonFormField<Printer>(
-                          value: printers.any((p) => p.name == selectedPrinter)
-                              ? printers
-                                  .firstWhere((p) => p.name == selectedPrinter)
-                              : null,
+                          key: ValueKey(selectedPrinter),
+                          initialValue:
+                              printers.any((p) => p.name == selectedPrinter)
+                                  ? printers
+                                      .firstWhere((p) => p.name == selectedPrinter)
+                                  : null,
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
                             labelText: 'Seleccionar impresora',
@@ -3288,10 +3382,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                             });
                           },
                         ),
-                      ] else ...[
-                        const Text('Impresora',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
+                      ] else if (printers.isEmpty) ...[
                         const SizedBox(height: 12),
                         const Text('No se detectaron impresoras',
                             style: TextStyle(color: Colors.grey)),
@@ -3318,9 +3409,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              _rutaGuardadoLocal.isEmpty
+                              rutaGuardadoLocal.isEmpty
                                   ? 'No seleccionado'
-                                  : _rutaGuardadoLocal,
+                                  : rutaGuardadoLocal,
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),
@@ -3332,7 +3423,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                               if (selectedDirectory != null) {
                                 setStateDialog(() {
-                                  _rutaGuardadoLocal = selectedDirectory;
+                                  rutaGuardadoLocal = selectedDirectory;
                                 });
                               }
                             },
@@ -3354,9 +3445,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              _rutaGuardadoServidor.isEmpty
+                              rutaGuardadoServidor.isEmpty
                                   ? 'No seleccionado'
-                                  : _rutaGuardadoServidor,
+                                  : rutaGuardadoServidor,
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),
@@ -3368,7 +3459,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                               if (selectedDirectory != null) {
                                 setStateDialog(() {
-                                  _rutaGuardadoServidor = selectedDirectory;
+                                  rutaGuardadoServidor = selectedDirectory;
                                 });
                               }
                             },
@@ -3409,16 +3500,16 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
                       // 6. VERSIÓN DE LA APLICACIÓN
 
-                      const Row(
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
+                          const Text(
                             'Versión de la aplicación',
                             style: TextStyle(fontSize: 13, color: Colors.grey),
                           ),
                           Text(
-                            'v${UpdateService.currentVersion}',
-                            style: TextStyle(
+                            'v${appVersion.isEmpty ? '?' : appVersion}',
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
                               color: Colors.blue,
@@ -3430,10 +3521,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       const SizedBox(height: 12),
 
                       ElevatedButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(context);
-                          await showManualUpdateDialog(context);
-                        },
+                        onPressed: () => Navigator.pop(context, 'updates'),
                         icon: const Icon(Icons.system_update),
                         label: const Text('Buscar actualizaciones'),
                         style: ElevatedButton.styleFrom(
@@ -3453,41 +3541,41 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
               ElevatedButton(
                 onPressed: () async {
                   // Capturar contexts antes de async
-
                   final navigator = Navigator.of(context);
-
                   final messenger = ScaffoldMessenger.of(context);
 
-                  // Guardar preferencias
+                  final usarDefault =
+                      usarImpresoraPorDefecto || selectedPrinter == null;
+                  final configActualizada = configuracionImpresion.copyWith(
+                    impresoraNombre: selectedPrinter,
+                    clearImpresoraNombre: usarDefault,
+                    usarImpresoraPorDefecto: usarDefault,
+                  );
 
-                  await PreferencesService.saveNombreCaja(
-                      nombreCajaController.text);
-
-                  await PreferencesService.saveModoFerreteria(_modoFerreteria);
-
+                  await PreferencesService.saveNombreCaja(nombreCaja);
+                  await PreferencesService.saveModoFerreteria(modoFerreteria);
                   await PreferencesService.saveUltimoNumeroFactura(
                       _ultimoNumeroFactura);
-
-                  await PreferencesService.savePanelesVisibles(
-                      _panelesVisibles);
-
-                  await PreferencesService.saveRutaLocal(_rutaGuardadoLocal);
-
-                  await PreferencesService.saveRutaServidor(
-                      _rutaGuardadoServidor);
-
+                  await PreferencesService.savePanelesVisibles(panelesVisibles);
+                  await PreferencesService.saveRutaLocal(rutaGuardadoLocal);
+                  await PreferencesService.saveRutaServidor(rutaGuardadoServidor);
                   await PreferencesService.savePrinterName(
-                      selectedPrinter ?? '');
+                      usarDefault ? '' : (selectedPrinter ?? ''));
 
-                  // Guardar configuración de impresión
-
-                  await _db
-                      .updateConfiguracionImpresion(configuracionImpresion);
+                  await _db.updateConfiguracionImpresion(configActualizada);
 
                   if (!mounted) return;
 
                   setState(() {
-                    _printerName = selectedPrinter ?? '';
+                    nombreCaja = nombreCaja;
+                    modoFerreteria = modoFerreteria;
+                    panelesVisibles
+                      ..clear()
+                      ..addAll(panelesVisibles);
+                    rutaGuardadoLocal = rutaGuardadoLocal;
+                    rutaGuardadoServidor = rutaGuardadoServidor;
+                    _printerName =
+                        usarDefault ? '' : (selectedPrinter ?? '');
                   });
 
                   navigator.pop();
@@ -3506,6 +3594,11 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
         },
       ),
     );
+    nombreCajaController.dispose();
+    if (!mounted) return;
+    if (accion == 'updates') {
+      await showManualUpdateDialog(context);
+    }
   }
 
   Future<void> _mostrarDialogoCerrarDia() async {
@@ -3515,7 +3608,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
     if (!mounted) return;
 
-    final aperturaCajaController = TextEditingController(text: '150000');
+    final aperturaCajaController = TextEditingController();
 
     final tarjetasController = TextEditingController();
 
@@ -3660,7 +3753,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       'Imprimiendo documento ${i + 1}/${documentos.length}: $nombreDoc');
 
                   try {
-                    await Printing.layoutPdf(
+                    final impreso = await Printing.layoutPdf(
                       onLayout: (format) async {
                         await logger.debug('UI',
                             'Formato de página: ${format.width}x${format.height}');
@@ -3674,6 +3767,17 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                       },
                       name: nombreDoc,
                     );
+                    if (!impreso) {
+                      await logger.warning('UI',
+                          'Impresión cancelada en documento $nombreDoc');
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Impresión cancelada'),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                      return;
+                    }
 
                     await logger.info('UI',
                         'Documento $nombreDoc enviado a impresora exitosamente');
@@ -3856,7 +3960,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         'Imprimiendo directamente documento ${i + 1}/${documentos.length}: $nombreDoc');
 
                     try {
-                      await Printing.directPrintPdf(
+                      final impreso = await Printing.directPrintPdf(
                         printer: impresora,
                         onLayout: (format) async {
                           await logger.debug('UI',
@@ -3871,6 +3975,17 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         },
                         name: nombreDoc,
                       );
+                      if (!impreso) {
+                        await logger.warning('UI',
+                            'Impresión directa cancelada en documento $nombreDoc');
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('Impresión cancelada'),
+                            backgroundColor: Colors.orange,
+                          ),
+                        );
+                        return;
+                      }
 
                       await logger.info('UI',
                           'Documento $nombreDoc enviado directamente a ${impresora.name}');
@@ -3981,6 +4096,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                 // Intentar subir a Google Drive si está configurado
 
                 bool driveSubidaExitosa = false;
+                bool driveFallo = false;
 
                 try {
                   final driveConfig = await _db.getGoogleDriveConfig();
@@ -3997,39 +4113,26 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         await driveService.inicializar(driveConfig);
 
                     if (inicializado && rutasGuardadas.isNotEmpty) {
-                      // Leer el primer PDF generado para subirlo
+                      var subidos = 0;
+                      for (final ruta in rutasGuardadas) {
+                        final archivo = File(ruta);
+                        if (!await archivo.exists()) continue;
 
-                      final primerPdf = rutasGuardadas.first;
-
-                      final archivo = File(primerPdf);
-
-                      if (await archivo.exists()) {
                         final pdfBytes = await archivo.readAsBytes();
-
                         final nombreArchivo = archivo.uri.pathSegments.last;
 
-                        // Extraer estructura de carpetas del path local
-
-                        // Ejemplo: C:\...\Patricio\2026\01_enero\archivo.pdf -> Patricio/2026/01_enero
-
+                        // Extraer cajero/anio/mes si la ruta tiene esa estructura
                         String? rutaSubcarpetas;
-
                         final pathSegments = archivo.uri.pathSegments;
-
                         if (pathSegments.length >= 4) {
-                          // Tomar las últimas 3 carpetas antes del nombre del archivo (cajero/año/mes)
-
-                          final subcarpetas = pathSegments.sublist(
-                              pathSegments.length - 4, pathSegments.length - 1);
-
-                          rutaSubcarpetas = subcarpetas.join('/');
-
-                          await logger.info(
-                              'UI', 'Estructura de carpetas: $rutaSubcarpetas');
+                          rutaSubcarpetas = pathSegments
+                              .sublist(pathSegments.length - 4,
+                                  pathSegments.length - 1)
+                              .join('/');
                         }
 
-                        await logger.info('UI',
-                            'Subiendo archivo a Google Drive: $nombreArchivo');
+                        await logger.info(
+                            'UI', 'Subiendo PDF a Google Drive...');
 
                         final archivoId = await driveService.subirPDF(
                           pdfBytes: pdfBytes,
@@ -4039,33 +4142,51 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                         );
 
                         if (archivoId != null) {
-                          driveSubidaExitosa = true;
-
-                          await logger.info('UI',
-                              'Archivo subido exitosamente a Google Drive');
-
-                          mensaje += '\n\nâ PDF subido a Google Drive';
+                          subidos++;
                         } else {
                           await logger.warning('UI',
-                              'No se pudo subir el archivo a Google Drive');
+                              'No se pudo subir un archivo a Google Drive');
                         }
                       }
+
+                      if (subidos > 0) {
+                        driveSubidaExitosa = true;
+                        await logger.info('UI',
+                            'Archivos subidos a Google Drive: $subidos');
+                        mensaje += '\n\nPDF subido a Google Drive';
+                      }
+                      if (subidos < rutasGuardadas.length) {
+                        driveFallo = true;
+                        await logger.warning('UI',
+                            'Subida parcial a Google Drive: $subidos de ${rutasGuardadas.length}');
+                      }
+                    } else {
+                      driveFallo = true;
                     }
 
                     driveService.cerrar();
                   }
                 } catch (e, stackTrace) {
+                  driveFallo = true;
                   await logger.error('UI', 'Error al subir a Google Drive',
                       error: e, stackTrace: stackTrace);
 
                   // No interrumpir el flujo si falla la subida a Drive
                 }
 
+                if (driveFallo && !driveSubidaExitosa) {
+                  mensaje += '\n\nNo se pudo subir el PDF a Google Drive';
+                } else if (driveFallo) {
+                  mensaje += '\n\nSubida parcial a Google Drive';
+                }
+
                 messenger.showSnackBar(
                   SnackBar(
                     content: Text(mensaje),
                     backgroundColor:
-                        rutasGuardadas.isEmpty ? Colors.orange : Colors.green,
+                        rutasGuardadas.isEmpty || driveFallo
+                            ? Colors.orange
+                            : Colors.green,
                     duration: Duration(seconds: driveSubidaExitosa ? 5 : 4),
                   ),
                 );
@@ -4100,7 +4221,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
                   onPressed: () => Navigator.pop(context),
                   tooltip: 'Cancelar',
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 ),
               ],
             ),
@@ -4226,5 +4347,10 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
         },
       ),
     );
+    aperturaCajaController.dispose();
+    tarjetasController.dispose();
+    tarjetaPagoController.dispose();
+    efectivoController.dispose();
+    nombreCajeroController.dispose();
   }
 }

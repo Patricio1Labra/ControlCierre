@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
+import 'package:sqflite/sqflite.dart';
 import '../models/cierre_caja.dart';
 import '../models/factura.dart';
 import '../models/boleta_credito.dart';
@@ -13,6 +14,7 @@ import '../services/pdf_service.dart';
 import '../services/thermal_print_service.dart';
 import '../services/preferences_service.dart';
 import '../utils/peso_input_formatter.dart';
+import '../utils/validaciones.dart' as validaciones;
 import 'cierre_diario_screen.dart';
 
 class _HoraInputFormatter extends TextInputFormatter {
@@ -70,10 +72,19 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   List<MovimientoSimple> _donJose = [];
 
   // Lista de correcciones a guardar
-  final List<CorreccionCierre> _correcciones = [];
 
   bool _isLoading = true;
   bool _hasChanges = false;
+
+  bool _validarHora(String hora) => validaciones.validarHora(hora);
+
+  bool _validarRut(String rut) => validaciones.validarRut(rut);
+
+  void _mostrarErrorDialogo(BuildContext dialogContext, String mensaje) {
+    ScaffoldMessenger.of(dialogContext).showSnackBar(
+      SnackBar(content: Text(mensaje), backgroundColor: Colors.red),
+    );
+  }
 
   String _formatCurrency(double amount) {
     return '\$${_numberFormat.format(amount)}';
@@ -100,6 +111,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   }
 
   Future<void> _cargarDatos() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {
@@ -120,6 +132,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
           tipo: 'otros_salida');
       final donJose = await _db.getDonJoseByCierre(_cierreActual.id!);
 
+      if (!mounted) return;
       setState(() {
         _facturas = facturas;
         _boletasCredito = boletas;
@@ -134,18 +147,17 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar datos: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al cargar datos: $e')),
+      );
     }
   }
 
-  void _registrarCorreccion(String descripcion, String tipoDoc,
+  CorreccionCierre _crearCorreccion(String descripcion, String tipoDoc,
       String? numeroDoc, String campo, String? valorAntes, String? valorNuevo) {
-    final correccion = CorreccionCierre(
+    return CorreccionCierre(
       cierreId: _cierreActual.id!,
       fechaCorreccion: DateTime.now(),
       tipoDocumento: tipoDoc,
@@ -155,8 +167,26 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       valorNuevo: valorNuevo,
       descripcion: descripcion,
     );
-    _correcciones.add(correccion);
-    setState(() => _hasChanges = true);
+  }
+
+  Future<void> _aplicarAtomico({
+    required Future<dynamic> Function(DatabaseExecutor db) operacion,
+    required String descripcion,
+    required String tipoDoc,
+    String? numeroDoc,
+    required String campo,
+    String? valorAntes,
+    String? valorNuevo,
+  }) async {
+    final correccion = _crearCorreccion(
+      descripcion,
+      tipoDoc,
+      numeroDoc,
+      campo,
+      valorAntes,
+      valorNuevo,
+    );
+    await _db.ejecutarAtomico(operacion, correccion: correccion);
   }
 
   // FACTURAS
@@ -214,32 +244,42 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    montoContadoController.dispose();
+    montoCreditoController.dispose();
+
     if (resultado != null) {
       final nuevoContado = resultado['contado']!;
       final nuevoCredito = resultado['credito']!;
       if (nuevoContado != factura.montoContado ||
           nuevoCredito != factura.montoCredito) {
         final anterior = _formatCurrency(factura.monto);
-        await _db.updateFactura(Factura(
+        final nuevaFactura = Factura(
           id: factura.id,
           cierreId: factura.cierreId,
           numero: factura.numero,
           montoContado: nuevoContado,
           montoCredito: nuevoCredito,
           fecha: factura.fecha,
-        ));
+        );
 
         final nuevo = _formatCurrency(nuevoContado + nuevoCredito);
         final tipo = (nuevoContado > 0 && nuevoCredito > 0)
             ? 'Factura Contado y Crédito'
             : (nuevoCredito > 0 ? 'Factura Crédito' : 'Factura Contado');
-        _registrarCorreccion(
-          'Corrección $tipo #${factura.numero}: antes $anterior, ahora $nuevo',
-          tipo,
-          factura.numero,
-          'monto',
-          anterior,
-          nuevo,
+        await _aplicarAtomico(
+          operacion: (db) => db.update(
+            'facturas',
+            nuevaFactura.toMap(),
+            where: 'id = ?',
+            whereArgs: [factura.id],
+          ),
+          descripcion:
+              'Corrección $tipo #${factura.numero}: antes $anterior, ahora $nuevo',
+          tipoDoc: tipo,
+          numeroDoc: factura.numero,
+          campo: 'monto',
+          valorAntes: anterior,
+          valorNuevo: nuevo,
         );
         await _cargarDatos();
       }
@@ -248,15 +288,20 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
   Future<void> _eliminarFactura(Factura factura) async {
     if (await _confirmarEliminacion('factura ${factura.numero}')) {
-      await _db.deleteFactura(factura.id!);
       final tipo = factura.esCredito ? 'Factura Crédito' : 'Factura Contado';
-      _registrarCorreccion(
-        'Eliminada $tipo #${factura.numero} de ${_formatCurrency(factura.monto)}',
-        tipo,
-        factura.numero,
-        'eliminado',
-        _formatCurrency(factura.monto),
-        null,
+      await _aplicarAtomico(
+        operacion: (db) => db.delete(
+          'facturas',
+          where: 'id = ?',
+          whereArgs: [factura.id],
+        ),
+        descripcion:
+            'Eliminada $tipo #${factura.numero} de ${_formatCurrency(factura.monto)}',
+        tipoDoc: tipo,
+        numeroDoc: factura.numero,
+        campo: 'eliminado',
+        valorAntes: _formatCurrency(factura.monto),
+        valorNuevo: null,
       );
       await _cargarDatos();
     }
@@ -266,7 +311,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   Future<void> _editarBoletaCredito(BoletaCredito boleta) async {
     final montoController =
         TextEditingController(text: _numberFormat.format(boleta.monto));
-    final rutController = TextEditingController(text: boleta.rut ?? '');
+    final rutController = TextEditingController(text: boleta.rut);
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -302,10 +347,17 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
               final texto =
                   montoController.text.replaceAll('.', '').replaceAll(',', '');
               final nuevoMonto = double.tryParse(texto);
-              if (nuevoMonto != null) {
+              final rutTexto = rutController.text.trim();
+              if (rutTexto.isNotEmpty &&
+                  rutTexto != 'N/A' &&
+                  !_validarRut(rutTexto)) {
+                _mostrarErrorDialogo(context, 'RUT inválido');
+                return;
+              }
+              if (nuevoMonto != null && nuevoMonto > 0) {
                 Navigator.pop(context, {
                   'monto': nuevoMonto,
-                  'rut': rutController.text.isEmpty ? null : rutController.text,
+                  'rut': rutTexto.isEmpty ? 'N/A' : rutTexto,
                 });
               }
             },
@@ -315,26 +367,35 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    montoController.dispose();
+    rutController.dispose();
+
     if (resultado != null) {
       final nuevoMonto = resultado['monto'] as double;
-      final nuevoRut = resultado['rut'] as String?;
+      final nuevoRut = resultado['rut'] as String;
 
       if (nuevoMonto != boleta.monto || nuevoRut != boleta.rut) {
-        await _db.updateBoletaCredito(BoletaCredito(
+        final nuevaBoleta = BoletaCredito(
           id: boleta.id,
           cierreId: boleta.cierreId,
-          rut: nuevoRut ?? boleta.rut,
+          rut: nuevoRut,
           monto: nuevoMonto,
           fecha: boleta.fecha,
-        ));
-
-        _registrarCorreccion(
-          'Corrección Boleta Crédito RUT ${boleta.rut}: antes ${_formatCurrency(boleta.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
-          'Boleta Crédito',
-          boleta.rut,
-          'monto',
-          _formatCurrency(boleta.monto),
-          _formatCurrency(nuevoMonto),
+        );
+        await _aplicarAtomico(
+          operacion: (db) => db.update(
+            'boletas_credito',
+            nuevaBoleta.toMap(),
+            where: 'id = ?',
+            whereArgs: [boleta.id],
+          ),
+          descripcion:
+              'Corrección Boleta Crédito RUT ${boleta.rut} -> ${nuevoRut.isEmpty ? "(vacío)" : nuevoRut}: antes ${_formatCurrency(boleta.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
+          tipoDoc: 'Boleta Crédito',
+          numeroDoc: boleta.rut,
+          campo: 'monto',
+          valorAntes: _formatCurrency(boleta.monto),
+          valorNuevo: _formatCurrency(nuevoMonto),
         );
         await _cargarDatos();
       }
@@ -343,14 +404,19 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
   Future<void> _eliminarBoletaCredito(BoletaCredito boleta) async {
     if (await _confirmarEliminacion('boleta crédito RUT ${boleta.rut}')) {
-      await _db.deleteBoletaCredito(boleta.id!);
-      _registrarCorreccion(
-        'Eliminada Boleta Crédito RUT ${boleta.rut} de ${_formatCurrency(boleta.monto)}',
-        'Boleta Crédito',
-        boleta.rut,
-        'eliminado',
-        _formatCurrency(boleta.monto),
-        null,
+      await _aplicarAtomico(
+        operacion: (db) => db.delete(
+          'boletas_credito',
+          where: 'id = ?',
+          whereArgs: [boleta.id],
+        ),
+        descripcion:
+            'Eliminada Boleta Crédito RUT ${boleta.rut} de ${_formatCurrency(boleta.monto)}',
+        tipoDoc: 'Boleta Crédito',
+        numeroDoc: boleta.rut,
+        campo: 'eliminado',
+        valorAntes: _formatCurrency(boleta.monto),
+        valorNuevo: null,
       );
       await _cargarDatos();
     }
@@ -360,7 +426,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
   Future<void> _editarPago(Pago pago) async {
     final montoController =
         TextEditingController(text: _numberFormat.format(pago.monto));
-    final rutController = TextEditingController(text: pago.rut ?? '');
+    final rutController = TextEditingController(text: pago.rut);
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -396,10 +462,17 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
               final texto =
                   montoController.text.replaceAll('.', '').replaceAll(',', '');
               final nuevoMonto = double.tryParse(texto);
-              if (nuevoMonto != null) {
+              final rutTexto = rutController.text.trim();
+              if (rutTexto.isNotEmpty &&
+                  rutTexto != 'N/A' &&
+                  !_validarRut(rutTexto)) {
+                _mostrarErrorDialogo(context, 'RUT inválido');
+                return;
+              }
+              if (nuevoMonto != null && nuevoMonto > 0) {
                 Navigator.pop(context, {
                   'monto': nuevoMonto,
-                  'rut': rutController.text.isEmpty ? null : rutController.text,
+                  'rut': rutTexto.isEmpty ? 'N/A' : rutTexto,
                 });
               }
             },
@@ -409,26 +482,35 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    montoController.dispose();
+    rutController.dispose();
+
     if (resultado != null) {
       final nuevoMonto = resultado['monto'] as double;
-      final nuevoRut = resultado['rut'] as String?;
+      final nuevoRut = resultado['rut'] as String;
 
       if (nuevoMonto != pago.monto || nuevoRut != pago.rut) {
-        await _db.updatePago(Pago(
+        final nuevoPago = Pago(
           id: pago.id,
           cierreId: pago.cierreId,
-          rut: nuevoRut ?? pago.rut,
+          rut: nuevoRut,
           monto: nuevoMonto,
           fecha: pago.fecha,
-        ));
-
-        _registrarCorreccion(
-          'Corrección Pago RUT ${pago.rut}: antes ${_formatCurrency(pago.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
-          'Pago',
-          pago.rut,
-          'monto',
-          _formatCurrency(pago.monto),
-          _formatCurrency(nuevoMonto),
+        );
+        await _aplicarAtomico(
+          operacion: (db) => db.update(
+            'pagos',
+            nuevoPago.toMap(),
+            where: 'id = ?',
+            whereArgs: [pago.id],
+          ),
+          descripcion:
+              'Corrección Pago RUT ${pago.rut} -> ${nuevoRut.isEmpty ? "(vacío)" : nuevoRut}: antes ${_formatCurrency(pago.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
+          tipoDoc: 'Pago',
+          numeroDoc: pago.rut,
+          campo: 'monto',
+          valorAntes: _formatCurrency(pago.monto),
+          valorNuevo: _formatCurrency(nuevoMonto),
         );
         await _cargarDatos();
       }
@@ -437,14 +519,19 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
   Future<void> _eliminarPago(Pago pago) async {
     if (await _confirmarEliminacion('pago RUT ${pago.rut}')) {
-      await _db.deletePago(pago.id!);
-      _registrarCorreccion(
-        'Eliminado Pago RUT ${pago.rut} de ${_formatCurrency(pago.monto)}',
-        'Pago',
-        pago.rut,
-        'eliminado',
-        _formatCurrency(pago.monto),
-        null,
+      await _aplicarAtomico(
+        operacion: (db) => db.delete(
+          'pagos',
+          where: 'id = ?',
+          whereArgs: [pago.id],
+        ),
+        descripcion:
+            'Eliminado Pago RUT ${pago.rut} de ${_formatCurrency(pago.monto)}',
+        tipoDoc: 'Pago',
+        numeroDoc: pago.rut,
+        campo: 'eliminado',
+        valorAntes: _formatCurrency(pago.monto),
+        valorNuevo: null,
       );
       await _cargarDatos();
     }
@@ -469,7 +556,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
     }
     final numeroController = TextEditingController(
         text: esTransferencia
-            ? (mov.rut ?? '')
+            ? numeroInicial
             : (esOtros || esDonJose
                 ? numeroInicial
                 : (esCheque ? mov.numero ?? '' : '')));
@@ -614,17 +701,39 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                     .replaceAll('.', '')
                     .replaceAll(',', '');
                 final nuevoMonto = double.tryParse(texto);
-                if (nuevoMonto != null) {
-                  String? numeroGuardado = null;
+                if (esDeposito &&
+                    !_validarHora(horaController.text.trim())) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Hora inválida (use HH:mm)'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+                final rutTexto = rutController.text.trim();
+                if (esCheque &&
+                    rutTexto.isNotEmpty &&
+                    rutTexto != 'N/A' &&
+                    !_validarRut(rutTexto)) {
+                  _mostrarErrorDialogo(context, 'RUT inválido');
+                  return;
+                }
+                if (nuevoMonto != null && nuevoMonto > 0) {
+                  String? numeroGuardado;
                   if (esOtros || esDonJose) {
-                    if (numeroController.text.isNotEmpty) {
-                      if (esDonJose) {
-                        final tipoDoc = donJoseEsBoleta ? 'Boleta' : 'Factura';
-                        numeroGuardado = '$tipoDoc ${numeroController.text}';
-                      } else {
-                        numeroGuardado = numeroController.text;
-                      }
+                    if (esDonJose) {
+                      final tipoDoc = donJoseEsBoleta ? 'Boleta' : 'Factura';
+                      numeroGuardado = numeroController.text.isEmpty
+                          ? tipoDoc
+                          : '$tipoDoc ${numeroController.text}';
+                    } else if (numeroController.text.isNotEmpty) {
+                      numeroGuardado = numeroController.text;
                     }
+                  } else if (esTransferencia) {
+                    numeroGuardado = numeroController.text.trim().isEmpty
+                        ? null
+                        : numeroController.text.trim();
                   } else if (esCheque) {
                     numeroGuardado = numeroController.text.isEmpty
                         ? null
@@ -635,14 +744,11 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
 
                   Navigator.pop(context, {
                     'monto': nuevoMonto,
+                    // Transferencias usan siempre la columna numero
                     'rut': esTransferencia
-                        ? (numeroController.text.isEmpty
-                            ? null
-                            : numeroController.text)
+                        ? null
                         : (esCheque
-                            ? (rutController.text.isEmpty
-                                ? null
-                                : rutController.text)
+                            ? (rutTexto.isEmpty ? null : rutTexto)
                             : mov.rut),
                     'numero': numeroGuardado,
                     'hora': esDeposito ? horaController.text : null,
@@ -666,7 +772,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
           nuevoRut != mov.rut ||
           nuevoNumero != mov.numero ||
           nuevaHora != mov.horaDeposito) {
-        await _db.updateMovimiento(MovimientoSimple(
+        final nuevoMovimiento = MovimientoSimple(
           id: mov.id,
           cierreId: mov.cierreId,
           tipo: mov.tipo,
@@ -675,23 +781,30 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
           monto: nuevoMonto,
           fecha: mov.fecha,
           horaDeposito: esDeposito ? nuevaHora : mov.horaDeposito,
-        ));
-
+        );
         final identificador = mov.numero ?? mov.rut ?? '';
-        _registrarCorreccion(
-          'Corrección $tipoNombre ${identificador.isNotEmpty ? "$identificador: " : ""}antes ${_formatCurrency(mov.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
-          tipoNombre,
-          identificador.isNotEmpty ? identificador : null,
-          'monto',
-          _formatCurrency(mov.monto),
-          _formatCurrency(nuevoMonto),
+        await _aplicarAtomico(
+          operacion: (db) => db.update(
+            'movimientos_simples',
+            nuevoMovimiento.toMap(),
+            where: 'id = ?',
+            whereArgs: [mov.id],
+          ),
+          descripcion:
+              'Corrección $tipoNombre ${identificador.isNotEmpty ? "$identificador: " : ""}antes ${_formatCurrency(mov.monto)}, ahora ${_formatCurrency(nuevoMonto)}',
+          tipoDoc: tipoNombre,
+          numeroDoc: identificador.isNotEmpty ? identificador : null,
+          campo: 'monto',
+          valorAntes: _formatCurrency(mov.monto),
+          valorNuevo: _formatCurrency(nuevoMonto),
         );
         await _cargarDatos();
       }
     }
     montoController.dispose();
     numeroController.dispose();
-    if (esDeposito) horaController.dispose();
+    rutController.dispose();
+    horaController.dispose();
   }
 
   Future<void> _eliminarMovimiento(
@@ -699,14 +812,19 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
     final identificador = mov.numero ?? mov.rut ?? '';
     if (await _confirmarEliminacion(
         '$tipoNombre ${identificador.isNotEmpty ? identificador : ""}')) {
-      await _db.deleteMovimiento(mov.id!);
-      _registrarCorreccion(
-        'Eliminado $tipoNombre ${identificador.isNotEmpty ? "$identificador " : ""}de ${_formatCurrency(mov.monto)}',
-        tipoNombre,
-        identificador.isNotEmpty ? identificador : null,
-        'eliminado',
-        _formatCurrency(mov.monto),
-        null,
+      await _aplicarAtomico(
+        operacion: (db) => db.delete(
+          'movimientos_simples',
+          where: 'id = ?',
+          whereArgs: [mov.id],
+        ),
+        descripcion:
+            'Eliminado $tipoNombre ${identificador.isNotEmpty ? "$identificador " : ""}de ${_formatCurrency(mov.monto)}',
+        tipoDoc: tipoNombre,
+        numeroDoc: identificador.isNotEmpty ? identificador : null,
+        campo: 'eliminado',
+        valorAntes: _formatCurrency(mov.monto),
+        valorNuevo: null,
       );
       await _cargarDatos();
     }
@@ -800,6 +918,10 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    numeroController.dispose();
+    montoContadoController.dispose();
+    montoCreditoController.dispose();
+
     if (resultado != null) {
       final nc = resultado['montoContado'] as double;
       final cr = resultado['montoCredito'] as double;
@@ -811,18 +933,18 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         montoCredito: cr,
         fecha: DateTime.now(),
       );
-      await _db.insertFactura(nuevaFactura);
-
       final tipo = nc > 0 && cr > 0
           ? 'Factura Contado y Crédito'
           : (cr > 0 ? 'Factura Crédito' : 'Factura Contado');
-      _registrarCorreccion(
-        'Agregada $tipo #${resultado['numero']} de ${_formatCurrency(total)}',
-        tipo,
-        resultado['numero'] as String,
-        'agregado',
-        null,
-        _formatCurrency(total),
+      await _aplicarAtomico(
+        operacion: (db) => db.insert('facturas', nuevaFactura.toMap()),
+        descripcion:
+            'Agregada $tipo #${resultado['numero']} de ${_formatCurrency(total)}',
+        tipoDoc: tipo,
+        numeroDoc: resultado['numero'] as String,
+        campo: 'agregado',
+        valorAntes: null,
+        valorNuevo: _formatCurrency(total),
       );
       await _cargarDatos();
     }
@@ -860,11 +982,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
               child: const Text('Cancelar')),
           TextButton(
             onPressed: () {
-              final rut = rutController.text;
+              final rut = rutController.text.trim();
               final texto =
                   montoController.text.replaceAll('.', '').replaceAll(',', '');
               final monto = double.tryParse(texto);
-              if (rut.isNotEmpty && monto != null) {
+              if (!_validarRut(rut)) {
+                _mostrarErrorDialogo(context, 'RUT inválido');
+                return;
+              }
+              if (rut.isNotEmpty && monto != null && monto > 0) {
                 Navigator.pop(context, {'rut': rut, 'monto': monto});
               }
             },
@@ -874,6 +1000,9 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    rutController.dispose();
+    montoController.dispose();
+
     if (resultado != null) {
       final nuevaBoleta = BoletaCredito(
         cierreId: _cierreActual.id!,
@@ -881,15 +1010,16 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         monto: resultado['monto'],
         fecha: DateTime.now(),
       );
-      await _db.insertBoletaCredito(nuevaBoleta);
-
-      _registrarCorreccion(
-        'Agregada Boleta Crédito RUT ${resultado['rut']} de ${_formatCurrency(resultado['monto'])}',
-        'Boleta Crédito',
-        resultado['rut'],
-        'agregado',
-        null,
-        _formatCurrency(resultado['monto']),
+      await _aplicarAtomico(
+        operacion: (db) =>
+            db.insert('boletas_credito', nuevaBoleta.toMap()),
+        descripcion:
+            'Agregada Boleta Crédito RUT ${resultado['rut']} de ${_formatCurrency(resultado['monto'])}',
+        tipoDoc: 'Boleta Crédito',
+        numeroDoc: resultado['rut'],
+        campo: 'agregado',
+        valorAntes: null,
+        valorNuevo: _formatCurrency(resultado['monto']),
       );
       await _cargarDatos();
     }
@@ -927,11 +1057,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
               child: const Text('Cancelar')),
           TextButton(
             onPressed: () {
-              final rut = rutController.text;
+              final rut = rutController.text.trim();
               final texto =
                   montoController.text.replaceAll('.', '').replaceAll(',', '');
               final monto = double.tryParse(texto);
-              if (rut.isNotEmpty && monto != null) {
+              if (!_validarRut(rut)) {
+                _mostrarErrorDialogo(context, 'RUT inválido');
+                return;
+              }
+              if (rut.isNotEmpty && monto != null && monto > 0) {
                 Navigator.pop(context, {'rut': rut, 'monto': monto});
               }
             },
@@ -941,6 +1075,9 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       ),
     );
 
+    rutController.dispose();
+    montoController.dispose();
+
     if (resultado != null) {
       final nuevoPago = Pago(
         cierreId: _cierreActual.id!,
@@ -948,15 +1085,15 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         monto: resultado['monto'],
         fecha: DateTime.now(),
       );
-      await _db.insertPago(nuevoPago);
-
-      _registrarCorreccion(
-        'Agregado Pago RUT ${resultado['rut']} de ${_formatCurrency(resultado['monto'])}',
-        'Pago',
-        resultado['rut'],
-        'agregado',
-        null,
-        _formatCurrency(resultado['monto']),
+      await _aplicarAtomico(
+        operacion: (db) => db.insert('pagos', nuevoPago.toMap()),
+        descripcion:
+            'Agregado Pago RUT ${resultado['rut']} de ${_formatCurrency(resultado['monto'])}',
+        tipoDoc: 'Pago',
+        numeroDoc: resultado['rut'],
+        campo: 'agregado',
+        valorAntes: null,
+        valorNuevo: _formatCurrency(resultado['monto']),
       );
       await _cargarDatos();
     }
@@ -974,14 +1111,19 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (tipo == 'cheque' || tipo == 'nota_credito')
+            if (tipo == 'cheque' ||
+                tipo == 'nota_credito' ||
+                tipo == 'transferencia')
               TextField(
                 controller: numeroController,
                 decoration: InputDecoration(
                     labelText: tipo == 'cheque'
                         ? 'Número de Cheque (opcional)'
-                        : 'Número de Nota (opcional)'),
+                        : tipo == 'transferencia'
+                            ? 'Número de Boleta o Factura (opcional)'
+                            : 'Número de Nota (opcional)'),
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               ),
             if (tipo == 'cheque') ...[
               const SizedBox(height: 16),
@@ -1018,11 +1160,18 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
               final texto =
                   montoController.text.replaceAll('.', '').replaceAll(',', '');
               final monto = double.tryParse(texto);
-              if (monto != null) {
+              final rutTexto = rutController.text.trim();
+              if (rutTexto.isNotEmpty &&
+                  rutTexto != 'N/A' &&
+                  !_validarRut(rutTexto)) {
+                _mostrarErrorDialogo(context, 'RUT inválido');
+                return;
+              }
+              if (monto != null && monto > 0) {
                 Navigator.pop(context, {
                   'monto': monto,
-                  'numero': numeroController.text,
-                  'rut': rutController.text,
+                  'numero': numeroController.text.trim(),
+                  'rut': rutTexto,
                 });
               }
             },
@@ -1031,6 +1180,10 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         ],
       ),
     );
+
+    montoController.dispose();
+    numeroController.dispose();
+    rutController.dispose();
 
     if (resultado != null) {
       final nuevoMovimiento = MovimientoSimple(
@@ -1041,17 +1194,18 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         rut: resultado['rut'].isNotEmpty ? resultado['rut'] : null,
         fecha: DateTime.now(),
       );
-      await _db.insertMovimiento(nuevoMovimiento);
-
       final identificador =
           resultado['numero'].isNotEmpty ? resultado['numero'] : '';
-      _registrarCorreccion(
-        'Agregado $tipoNombre ${identificador.isNotEmpty ? "#$identificador " : ""}de ${_formatCurrency(resultado['monto'])}',
-        tipoNombre,
-        identificador.isNotEmpty ? identificador : null,
-        'agregado',
-        null,
-        _formatCurrency(resultado['monto']),
+      await _aplicarAtomico(
+        operacion: (db) =>
+            db.insert('movimientos_simples', nuevoMovimiento.toMap()),
+        descripcion:
+            'Agregado $tipoNombre ${identificador.isNotEmpty ? "#$identificador " : ""}de ${_formatCurrency(resultado['monto'])}',
+        tipoDoc: tipoNombre,
+        numeroDoc: identificador.isNotEmpty ? identificador : null,
+        campo: 'agregado',
+        valorAntes: null,
+        valorNuevo: _formatCurrency(resultado['monto']),
       );
       await _cargarDatos();
     }
@@ -1069,37 +1223,38 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       final nuevoTarjetas =
           double.tryParse(textoTarjetas) ?? _cierreActual.tarjetas;
 
+      final correccionesCierre = <CorreccionCierre>[];
+
       if (nuevoEfectivo != _cierreActual.efectivo) {
-        _registrarCorreccion(
+        correccionesCierre.add(_crearCorreccion(
           'Corrección Efectivo: antes ${_formatCurrency(_cierreActual.efectivo)}, ahora ${_formatCurrency(nuevoEfectivo)}',
           'Efectivo',
           null,
           'monto',
           _formatCurrency(_cierreActual.efectivo),
           _formatCurrency(nuevoEfectivo),
-        );
+        ));
       }
 
       if (nuevoTarjetas != _cierreActual.tarjetas) {
-        _registrarCorreccion(
+        correccionesCierre.add(_crearCorreccion(
           'Corrección Tarjetas: antes ${_formatCurrency(_cierreActual.tarjetas)}, ahora ${_formatCurrency(nuevoTarjetas)}',
           'Tarjetas',
           null,
           'monto',
           _formatCurrency(_cierreActual.tarjetas),
           _formatCurrency(nuevoTarjetas),
-        );
+        ));
       }
 
       final cierreActualizado = _cierreActual
           .copyWith(efectivo: nuevoEfectivo, tarjetas: nuevoTarjetas);
-      await _db.guardarEdicionCierre(cierreActualizado, _correcciones);
+      await _db.guardarEdicionCierre(cierreActualizado, correccionesCierre);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Cambios guardados exitosamente')),
         );
-        _correcciones.clear();
         setState(() {
           _cierreActual = cierreActualizado;
           _hasChanges = false;
@@ -1172,10 +1327,21 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         String nombreDoc =
             'Cierre_Sesion${_cierreActual.numeroSesion}_Doc${i + 1}';
 
-        await Printing.layoutPdf(
+        final impreso = await Printing.layoutPdf(
           onLayout: (format) async => doc.save(),
           name: nombreDoc,
         );
+        if (!impreso) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Impresión cancelada'),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          }
+          return;
+        }
       }
 
       if (!mounted) return;
@@ -1307,17 +1473,28 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
           String nombreDoc =
               'Cierre_Sesion${_cierreActual.numeroSesion}_Doc${i + 1}';
 
-          await Printing.directPrintPdf(
+          final impreso = await Printing.directPrintPdf(
             printer: impresora,
             onLayout: (format) async => doc.save(),
             name: nombreDoc,
           );
+          if (!impreso) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Error al enviar a impresora'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+            return;
+          }
         }
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Impreso en ${impresora.name} y PDF guardado'),
+              content: Text('Impreso en ${impresora.name}'),
             ),
           );
         }
@@ -1389,11 +1566,20 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
       );
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(
-                  'PDF guardado correctamente:\n${rutasGuardadas.join('\n')}')),
-        );
+        if (rutasGuardadas.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No se pudo guardar el PDF: sin rutas configuradas'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+                content: Text(
+                    'PDF guardado en ${rutasGuardadas.length} ubicación(es):\n${rutasGuardadas.join('\n')}')),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -1446,7 +1632,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
         title:
             Text('Editar Cierre - ${_dateFormat.format(_cierreActual.fecha)}'),
         actions: [
-          if (_hasChanges || _correcciones.isNotEmpty)
+          if (_hasChanges)
             IconButton(
               icon: const Icon(Icons.save),
               tooltip: 'Guardar cambios',
@@ -1915,37 +2101,8 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                     ),
                   ],
 
-                  // Resumen de correcciones
-                  if (_correcciones.isNotEmpty) ...[
-                    Card(
-                      color: Colors.yellow[50],
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                                'Correcciones pendientes (${_correcciones.length})',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(color: Colors.orange[800])),
-                            const SizedBox(height: 8),
-                            ..._correcciones.map((c) => Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 4),
-                                  child: Text('• ${c.descripcion}',
-                                      style: const TextStyle(fontSize: 14)),
-                                )),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
                   // Botón guardar
-                  if (_hasChanges || _correcciones.isNotEmpty)
+                  if (_hasChanges)
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(

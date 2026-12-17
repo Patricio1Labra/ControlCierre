@@ -54,6 +54,7 @@ class ConfiguracionImpresion {
   ConfiguracionImpresion copyWith({
     int? id,
     String? impresoraNombre,
+    bool clearImpresoraNombre = false,
     bool? usarImpresoraPorDefecto,
     bool? imprimirFacturasContado,
     bool? imprimirFacturasCredito,
@@ -64,7 +65,8 @@ class ConfiguracionImpresion {
   }) {
     return ConfiguracionImpresion(
       id: id ?? this.id,
-      impresoraNombre: impresoraNombre ?? this.impresoraNombre,
+      impresoraNombre:
+          clearImpresoraNombre ? null : (impresoraNombre ?? this.impresoraNombre),
       usarImpresoraPorDefecto:
           usarImpresoraPorDefecto ?? this.usarImpresoraPorDefecto,
       imprimirFacturasContado:

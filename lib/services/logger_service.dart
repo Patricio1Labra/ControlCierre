@@ -33,6 +33,8 @@ class LoggerService {
         .replaceAll(RegExp(r'\b\d{1,2}\.?\d{3}\.?\d{3}-?[0-9kK]\b'), '***');
   }
 
+  String sanitizeForLog(String message) => _sanitize(message);
+
   /// Inicializa el servicio de logging
   Future<void> initialize() async {
     try {
@@ -47,8 +49,6 @@ class LoggerService {
       _currentLogFile = File('${logsDir.path}/$fileName');
 
       await _rotateLogsIfNeeded();
-
-      await info('Logger', 'Sistema de logging inicializado correctamente');
     } catch (e) {
       // Fallback to console if logger initialization fails
       // ignore: avoid_print
@@ -133,11 +133,11 @@ class LoggerService {
         StringBuffer('$timestamp $levelStr $tagStr ${_sanitize(message)}');
 
     if (error != null) {
-      logMessage.write('\nError: $error');
+      logMessage.write('\nError: ${_sanitize('$error')}');
     }
 
     if (stackTrace != null) {
-      logMessage.write('\nStackTrace:\n$stackTrace');
+      logMessage.write('\nStackTrace:\n${_sanitize('$stackTrace')}');
     }
 
     logMessage.write('\n');
@@ -227,14 +227,14 @@ class LoggerService {
   }
 
   Future<void> logUserAction(String action, {Map<String, dynamic>? details}) async {
-    final detailsStr = details != null ? ' - ${details.toString()}' : '';
+    // Solo nombres de campos: evita persistir RUT, montos y credenciales en logs
+    final detailsStr = details != null ? ' - Campos: ${details.keys.join(', ')}' : '';
     await info('UserAction', '$action$detailsStr');
   }
 
   Future<void> logSessionEvent(String event, {int? sessionId, String? cajero}) async {
     final session = sessionId != null ? 'Sesión $sessionId' : 'Sesión';
-    final user = cajero != null ? ' - Cajero: $cajero' : '';
-    await info('Session', '$event - $session$user');
+    await info('Session', '$event - $session');
   }
 
   /// Obtiene la ruta del archivo de log actual

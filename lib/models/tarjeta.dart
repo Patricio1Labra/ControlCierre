@@ -28,7 +28,7 @@ class Tarjeta {
       id: map['id'] as int?,
       cierreId: map['cierre_id'] as int,
       numero: map['numero'] as String,
-      monto: map['monto'] as double,
+      monto: (map['monto'] as num).toDouble(),
       fecha: DateTime.parse(map['fecha'] as String),
     );
   }

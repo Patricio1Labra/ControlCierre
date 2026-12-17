@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../services/database_service.dart';
 import '../models/google_drive_config.dart';
@@ -150,7 +150,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
             ),
           );
         }
-        setState(() => _autenticando = false);
+        if (mounted) setState(() => _autenticando = false);
         return;
       }
 
@@ -292,7 +292,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
       }
     } catch (e, stackTrace) {
       await logger.error('GoogleDriveTest', 'Error en prueba', error: e, stackTrace: stackTrace);
-      setState(() => _probandoSubida = false);
+      if (mounted) setState(() => _probandoSubida = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

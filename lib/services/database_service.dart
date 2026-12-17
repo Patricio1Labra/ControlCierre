@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -589,6 +590,25 @@ class DatabaseService {
     }
   }
 
+  /// Ejecuta una operación sobre la base y su corrección de auditoría en una sola transacción.
+  Future<void> ejecutarAtomico(
+    Future<dynamic> Function(DatabaseExecutor db) operacion, {
+    CorreccionCierre? correccion,
+  }) async {
+    try {
+      final db = await database;
+      await db.transaction((txn) async {
+        await operacion(txn);
+        if (correccion != null) {
+          await txn.insert('correcciones_cierre', correccion.toMap());
+        }
+      });
+    } catch (e, stackTrace) {
+      await logger.logDatabaseError('TRANSACTION', 'documentos', e, stackTrace);
+      rethrow;
+    }
+  }
+
   // CRUD para Facturas
   Future<int> insertFactura(Factura factura) async {
     try {
@@ -853,8 +873,8 @@ class DatabaseService {
       if (maps.isEmpty) {
         // Si no existe, crear configuración por defecto
         final config = ConfiguracionImpresion();
-        await insertConfiguracionImpresion(config);
-        return config;
+        final id = await insertConfiguracionImpresion(config);
+        return config.copyWith(id: id);
       }
 
       return ConfiguracionImpresion.fromMap(maps.first);
@@ -916,6 +936,29 @@ class DatabaseService {
   }
 
   // CRUD para Google Drive Config
+  static const _secureStorage = FlutterSecureStorage();
+  static const _keyClientSecret = 'gdrive_client_secret';
+  static const _keyAccessToken = 'gdrive_access_token';
+  static const _keyRefreshToken = 'gdrive_refresh_token';
+
+  Future<String?> _leerSecreto(String key, String? legado) async {
+    final guardado = await _secureStorage.read(key: key);
+    if (guardado != null && guardado.isNotEmpty) return guardado;
+    if (legado != null && legado.isNotEmpty) {
+      await _secureStorage.write(key: key, value: legado);
+      return legado;
+    }
+    return null;
+  }
+
+  Future<void> _guardarSecreto(String key, String? valor) async {
+    if (valor == null || valor.isEmpty) {
+      await _secureStorage.delete(key: key);
+    } else {
+      await _secureStorage.write(key: key, value: valor);
+    }
+  }
+
   Future<GoogleDriveConfig?> getGoogleDriveConfig() async {
     try {
       final db = await database;
@@ -928,7 +971,35 @@ class DatabaseService {
         return null;
       }
 
-      return GoogleDriveConfig.fromMap(result.first);
+      final row = Map<String, dynamic>.from(result.first);
+      final secretoLegado = row['client_secret'] as String?;
+      final tokenLegado = row['access_token'] as String?;
+      final refreshLegado = row['refresh_token'] as String?;
+
+      final clientSecret = await _leerSecreto(_keyClientSecret, secretoLegado);
+      final accessToken = await _leerSecreto(_keyAccessToken, tokenLegado);
+      final refreshToken = await _leerSecreto(_keyRefreshToken, refreshLegado);
+
+      // Migrar credenciales en texto plano fuera de SQLite
+      if (secretoLegado != null ||
+          tokenLegado != null ||
+          refreshLegado != null) {
+        await db.update(
+          'google_drive_config',
+          {
+            'client_secret': null,
+            'access_token': null,
+            'refresh_token': null,
+          },
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
+
+      row['client_secret'] = clientSecret;
+      row['access_token'] = accessToken;
+      row['refresh_token'] = refreshToken;
+      return GoogleDriveConfig.fromMap(row);
     } catch (e, stackTrace) {
       await logger.error('DB', 'Error al obtener configuración de Google Drive',
           error: e, stackTrace: stackTrace);
@@ -940,17 +1011,25 @@ class DatabaseService {
     try {
       final db = await database;
 
+      // Los secretos/tokens se guardan en el almacén seguro del sistema
+      await _guardarSecreto(_keyClientSecret, config.clientSecret);
+      await _guardarSecreto(_keyAccessToken, config.accessToken);
+      await _guardarSecreto(_keyRefreshToken, config.refreshToken);
+
+      final fila = config.toMap()
+        ..['client_secret'] = null
+        ..['access_token'] = null
+        ..['refresh_token'] = null;
+
       // Primero verificar si existe
       final existing = await getGoogleDriveConfig();
 
       if (existing == null) {
-        // Si no existe, insertar
-        return await db.insert('google_drive_config', config.toMap());
+        return await db.insert('google_drive_config', fila);
       } else {
-        // Si existe, actualizar
         return await db.update(
           'google_drive_config',
-          config.toMap(),
+          fila,
           where: 'id = ?',
           whereArgs: [existing.id],
         );
@@ -964,7 +1043,12 @@ class DatabaseService {
   }
 
   Future<void> close() async {
-    final db = await database;
-    await db.close();
+    final db = _database;
+    if (db == null) return;
+    try {
+      await db.close();
+    } finally {
+      _database = null;
+    }
   }
 }

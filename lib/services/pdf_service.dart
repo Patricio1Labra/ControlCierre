@@ -10,15 +10,22 @@ import '../models/movimiento_simple.dart';
 import '../models/correccion_cierre.dart';
 import '../models/tarjeta.dart';
 import 'logger_service.dart';
+import 'cierre_totales.dart';
+import '../utils/formato_moneda.dart' as formato;
 import 'pdf_theme.dart';
 
 class PdfService {
   static final _dateFormat = DateFormat('dd/MM/yyyy');
   static final _dateTimeFormat = DateFormat('dd/MM/yyyy HH:mm');
 
-  static String _formatCurrency(double value) {
-    final formatter = NumberFormat('#,##0', 'es_CL');
-    return '\$${formatter.format(value)}';
+  /// Sanea un segmento de ruta para Windows y evita escapes del directorio base.
+  static String _safeSegment(String value, {String fallback = 'SinNombre'}) {
+    final cleaned = value
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
+        .replaceAll(RegExp(r'\.{2,}'), '_')
+        .replaceAll(RegExp(r'[. ]+$'), '')
+        .trim();
+    return cleaned.isEmpty || cleaned == '.' ? fallback : cleaned;
   }
 
   static Future<List<String>> generarYGuardarPdf(
@@ -61,53 +68,74 @@ class PdfService {
       final bytes = await pdf.save();
       await logger.info('PDF', 'PDF generado, tamaño: ${bytes.length} bytes');
 
-      // Crear nombre de archivo con fecha y sesión
+      // Crear nombre de archivo con fecha, sesión y sello para no pisar el original
       final fechaStr = DateFormat('yyyy-MM-dd').format(cierre.fecha);
+      final sello = DateFormat('HHmmssSSS').format(DateTime.now());
       final nombreArchivo =
-          'Cierre_${fechaStr}_Sesion${cierre.numeroSesion}.pdf';
+          'Cierre_${fechaStr}_Sesion${cierre.numeroSesion}_$sello.pdf';
 
       // Obtener datos para la estructura de carpetas
-      final nombreCajero = cierre.nombreCajero ?? 'SinNombre';
+      final nombreCajero =
+          _safeSegment(cierre.nombreCajero ?? '', fallback: 'SinNombre');
       final anio = cierre.fecha.year.toString();
-      final mes = DateFormat('MM_MMMM', 'es_ES').format(cierre.fecha);
+      final mes = _safeSegment(
+          DateFormat('MM_MMMM', 'es_ES').format(cierre.fecha),
+          fallback: 'Mes');
 
       final List<String> rutasGuardadas = [];
+      Object? ultimoError;
+      StackTrace? ultimoStackTrace;
 
-      // Guardar en ruta local si está configurada
+      Future<void> guardarEn(String base, String etiqueta) async {
+        final carpeta =
+            '$base${Platform.pathSeparator}$nombreCajero${Platform.pathSeparator}$anio${Platform.pathSeparator}$mes';
+        final dir = Directory(carpeta);
+        if (!await dir.exists()) {
+          await dir.create(recursive: true);
+          await logger.info('PDF', 'Carpeta $etiqueta creada: $carpeta');
+        }
+        final archivo =
+            File('$carpeta${Platform.pathSeparator}$nombreArchivo');
+        await archivo.writeAsBytes(bytes);
+        await logger.logFileOperation('Guardar PDF $etiqueta', archivo.path);
+        rutasGuardadas.add(archivo.path);
+      }
+
+      // Guardar en ruta local si está configurada (un fallo no impide la del servidor)
       if (rutaLocal != null && rutaLocal.isNotEmpty) {
-        final carpetaLocal =
-            '$rutaLocal${Platform.pathSeparator}$nombreCajero${Platform.pathSeparator}$anio${Platform.pathSeparator}$mes';
-        final dirLocal = Directory(carpetaLocal);
-        if (!await dirLocal.exists()) {
-          await dirLocal.create(recursive: true);
-          await logger.info('PDF', 'Carpeta local creada: $carpetaLocal');
+        try {
+          await guardarEn(rutaLocal, 'local');
+        } catch (e, st) {
+          ultimoError = e;
+          ultimoStackTrace = st;
+          await logger.warning('PDF', 'Fallo al guardar PDF local',
+              error: e);
         }
-        final archivoLocal =
-            File('$carpetaLocal${Platform.pathSeparator}$nombreArchivo');
-        await archivoLocal.writeAsBytes(bytes);
-        await logger.logFileOperation('Guardar PDF local', archivoLocal.path);
-        rutasGuardadas.add(archivoLocal.path);
       }
 
-      // Guardar en ruta servidor si está configurada
+      // Guardar en ruta servidor si está configurada (un fallo no oculta el guardado local)
       if (rutaServidor != null && rutaServidor.isNotEmpty) {
-        final carpetaServidor =
-            '$rutaServidor${Platform.pathSeparator}$nombreCajero${Platform.pathSeparator}$anio${Platform.pathSeparator}$mes';
-        final dirServidor = Directory(carpetaServidor);
-        if (!await dirServidor.exists()) {
-          await dirServidor.create(recursive: true);
-          await logger.info('PDF', 'Carpeta servidor creada: $carpetaServidor');
+        try {
+          await guardarEn(rutaServidor, 'servidor');
+        } catch (e, st) {
+          ultimoError = e;
+          ultimoStackTrace = st;
+          await logger.warning('PDF', 'Fallo al guardar PDF en servidor',
+              error: e);
         }
-        final archivoServidor =
-            File('$carpetaServidor${Platform.pathSeparator}$nombreArchivo');
-        await archivoServidor.writeAsBytes(bytes);
-        await logger.logFileOperation(
-            'Guardar PDF servidor', archivoServidor.path);
-        rutasGuardadas.add(archivoServidor.path);
       }
 
-      await logger.info('PDF',
-          'PDF guardado exitosamente en ${rutasGuardadas.length} ubicaciones');
+      if (rutasGuardadas.isEmpty && ultimoError != null) {
+        Error.throwWithStackTrace(
+            ultimoError, ultimoStackTrace ?? StackTrace.current);
+      }
+
+      if (rutasGuardadas.isNotEmpty) {
+        await logger.info('PDF',
+            'PDF guardado exitosamente en ${rutasGuardadas.length} ubicación(es)');
+      } else {
+        await logger.warning('PDF', 'PDF no guardado: sin rutas configuradas');
+      }
       return rutasGuardadas;
     } catch (e, stackTrace) {
       await logger.logFileError('Generar y guardar PDF',
@@ -137,31 +165,32 @@ class PdfService {
     final facturasContado = facturas.where((f) => f.esContado).toList();
     final facturasCredito = facturas.where((f) => f.esCredito).toList();
 
-    final totalFacturasCredito =
-        facturas.fold<double>(0, (sum, f) => sum + f.montoCredito);
-    final totalBoletasCredito =
-        boletasCredito.fold<double>(0, (sum, b) => sum + b.monto);
-    final totalPagos = pagos.fold<double>(0, (sum, p) => sum + p.monto);
-    final totalTransferencias =
-        transferencias.fold<double>(0, (sum, t) => sum + t.monto);
-    final totalCheques = cheques.fold<double>(0, (sum, c) => sum + c.monto);
-    final totalDepositos = depositos.fold<double>(0, (sum, d) => sum + d.monto);
-    final totalNotasCredito =
-        notasCredito.fold<double>(0, (sum, n) => sum + n.monto);
-    final totalTarjetasIndividuales =
-        tarjetas.fold<double>(0, (sum, t) => sum + t.monto);
-    // Si hay tarjetas individuales, usar su total; sino usar los valores manuales (POS + Pago)
-    final totalTarjetas = tarjetas.isNotEmpty
-        ? totalTarjetasIndividuales
-        : (cierre.tarjetas + cierre.tarjetasPago);
-
-    // Separar otros por entrada y salida
     final otrosEntrada = otros.where((o) => o.tipo == 'otros_entrada').toList();
     final otrosSalida = otros.where((o) => o.tipo == 'otros_salida').toList();
-    final totalOtrosEntrada =
-        otrosEntrada.fold<double>(0, (sum, o) => sum + o.monto);
-    final totalOtrosSalida =
-        otrosSalida.fold<double>(0, (sum, o) => sum + o.monto);
+    final totales = CierreTotales.calcular(
+      cierre: cierre,
+      facturas: facturas,
+      boletasCredito: boletasCredito,
+      pagos: pagos,
+      transferencias: transferencias,
+      cheques: cheques,
+      depositos: depositos,
+      notasCredito: notasCredito,
+      tarjetas: tarjetas,
+      otrosEntrada: otrosEntrada,
+      otrosSalida: otrosSalida,
+    );
+    final totalFacturasCredito = totales.totalFacturasCredito;
+    final totalBoletasCredito = totales.totalBoletasCredito;
+    final totalPagos = totales.totalPagos;
+    final totalTransferencias = totales.totalTransferencias;
+    final totalCheques = totales.totalCheques;
+    final totalDepositos = totales.totalDepositos;
+    final totalNotasCredito = totales.totalNotasCredito;
+    final tarjetasVentaResumen = totales.tarjetasVentaResumen;
+    final tarjetasPagoResumen = totales.tarjetasPagoResumen;
+    final totalOtrosEntrada = totales.totalOtrosEntrada;
+    final totalOtrosSalida = totales.totalOtrosSalida;
 
     // Separar Don José por tipo (los números se guardan como "Boleta 123"/"Factura 123")
     final donJoseBoletas = donJose
@@ -171,22 +200,9 @@ class PdfService {
         .where((d) => d.numero?.startsWith('Factura') ?? false)
         .toList();
 
-    // Cálculos del resumen
-    // INGRESOS: depositos, boletas credito, facturas credito, cheques, transferencias, notas de credito, tarjetas, efectivo, otros entrada
-    final ingresosTotales = totalDepositos +
-        totalBoletasCredito +
-        totalFacturasCredito +
-        totalCheques +
-        totalTransferencias +
-        totalNotasCredito +
-        totalTarjetas +
-        cierre.efectivo +
-        totalOtrosEntrada;
-
-    // SALIDAS: pagos, fondo caja (apertura), otros salida
-    final salidasTotales = totalPagos + cierre.aperturaCaja + totalOtrosSalida;
-
-    final total = ingresosTotales - salidasTotales;
+    final ingresosTotales = totales.ingresosTotales;
+    final salidasTotales = totales.salidasTotales;
+    final total = totales.total;
 
     // Sección 1: Resumen (MultiPage pagina automáticamente si no cabe)
     pdf.addPage(
@@ -205,8 +221,8 @@ class PdfService {
             totalCheques,
             totalTransferencias,
             totalNotasCredito,
-            cierre.tarjetas,
-            cierre.tarjetasPago,
+            tarjetasVentaResumen,
+            tarjetasPagoResumen,
             cierre.efectivo,
             totalOtrosEntrada,
             otrosEntrada,
@@ -382,7 +398,7 @@ class PdfService {
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(right: 30),
                         child: pw.Text(
-                          _formatCurrency(o.monto),
+                          formato.formatCurrency(o.monto),
                           style: const pw.TextStyle(
                               fontSize: 10, fontStyle: pw.FontStyle.italic),
                         ),
@@ -431,7 +447,7 @@ class PdfService {
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(right: 30),
                         child: pw.Text(
-                          _formatCurrency(o.monto),
+                          formato.formatCurrency(o.monto),
                           style: const pw.TextStyle(
                               fontSize: 10, fontStyle: pw.FontStyle.italic),
                         ),
@@ -511,7 +527,7 @@ class PdfService {
                 fontSize: fontSize,
                 fontWeight: bold ? pw.FontWeight.bold : null)),
         pw.Text(
-          _formatCurrency(valor),
+          formato.formatCurrency(valor),
           style: pw.TextStyle(
               fontSize: fontSize, fontWeight: bold ? pw.FontWeight.bold : null),
         ),
@@ -540,9 +556,9 @@ class PdfService {
             ...items.map((f) => [
                   f.numero,
                   _dateFormat.format(f.fecha),
-                  _formatCurrency(esContado ? f.montoContado : f.montoCredito),
+                  formato.formatCurrency(esContado ? f.montoContado : f.montoCredito),
                 ]),
-            ['', 'TOTAL:', _formatCurrency(total)],
+            ['', 'TOTAL:', formato.formatCurrency(total)],
           ],
         ),
     ];
@@ -568,9 +584,9 @@ class PdfService {
             ...items.map((b) => [
                   b.rut,
                   _dateFormat.format(b.fecha),
-                  _formatCurrency(b.monto),
+                  formato.formatCurrency(b.monto),
                 ]),
-            ['', 'TOTAL:', _formatCurrency(total)],
+            ['', 'TOTAL:', formato.formatCurrency(total)],
           ],
         ),
     ];
@@ -595,9 +611,9 @@ class PdfService {
             ...items.map((p) => [
                   p.rut,
                   _dateFormat.format(p.fecha),
-                  _formatCurrency(p.monto),
+                  formato.formatCurrency(p.monto),
                 ]),
-            ['', 'TOTAL:', _formatCurrency(total)],
+            ['', 'TOTAL:', formato.formatCurrency(total)],
           ],
         ),
     ];
@@ -623,9 +639,9 @@ class PdfService {
             ...items.map((m) => [
                   m.numero ?? m.rut ?? '-',
                   _dateFormat.format(m.fecha),
-                  _formatCurrency(m.monto),
+                  formato.formatCurrency(m.monto),
                 ]),
-            ['', 'TOTAL:', _formatCurrency(total)],
+            ['', 'TOTAL:', formato.formatCurrency(total)],
           ],
         ),
     ];
@@ -667,13 +683,13 @@ class PdfService {
                         children: [
                           pw.Text(_dateFormat.format(b.fecha),
                               style: const pw.TextStyle(fontSize: 9)),
-                          pw.Text(_formatCurrency(b.monto),
+                          pw.Text(formato.formatCurrency(b.monto),
                               style: const pw.TextStyle(fontSize: 9)),
                         ],
                       ),
                     )),
                 pw.Divider(),
-                pw.Text('Subtotal Boletas: ${_formatCurrency(totalBoletas)}',
+                pw.Text('Subtotal Boletas: ${formato.formatCurrency(totalBoletas)}',
                     style: const pw.TextStyle(
                         fontSize: 10, fontStyle: pw.FontStyle.italic)),
                 pw.SizedBox(height: 8),
@@ -694,20 +710,20 @@ class PdfService {
                         children: [
                           pw.Text(_dateFormat.format(f.fecha),
                               style: const pw.TextStyle(fontSize: 9)),
-                          pw.Text(_formatCurrency(f.monto),
+                          pw.Text(formato.formatCurrency(f.monto),
                               style: const pw.TextStyle(fontSize: 9)),
                         ],
                       ),
                     )),
                 pw.Divider(),
-                pw.Text('Subtotal Facturas: ${_formatCurrency(totalFacturas)}',
+                pw.Text('Subtotal Facturas: ${formato.formatCurrency(totalFacturas)}',
                     style: const pw.TextStyle(
                         fontSize: 10, fontStyle: pw.FontStyle.italic)),
                 pw.SizedBox(height: 8),
               ],
 
               pw.Divider(thickness: 2),
-              pw.Text('TOTAL: ${_formatCurrency(totalGeneral)}',
+              pw.Text('TOTAL: ${formato.formatCurrency(totalGeneral)}',
                   style: const pw.TextStyle(
                       fontSize: 12, fontWeight: pw.FontWeight.bold)),
             ],

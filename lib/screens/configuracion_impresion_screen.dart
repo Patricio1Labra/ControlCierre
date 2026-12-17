@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 import '../models/configuracion_impresion.dart';
 import '../services/database_service.dart';
@@ -27,7 +27,6 @@ class _ConfiguracionImpresionScreenState
   void initState() {
     super.initState();
     _cargarConfiguracion();
-    _cargarImpresoras();
   }
 
   Future<void> _cargarConfiguracion() async {
@@ -35,19 +34,22 @@ class _ConfiguracionImpresionScreenState
       await logger.info('UI', 'Cargando configuración de impresión');
       final config = await _db.getConfiguracionImpresion();
 
+      if (!mounted) return;
       setState(() {
         _configuracion = config;
         _isLoading = false;
       });
+
+      await _cargarImpresoras();
 
       await logger.debug('UI',
           'Configuración cargada: Impresora=${config.impresoraNombre ?? "Sin configurar"}, UsarPorDefecto=${config.usarImpresoraPorDefecto}');
     } catch (e, stackTrace) {
       await logger.error('UI', 'Error al cargar configuración de impresión',
           error: e, stackTrace: stackTrace);
+      if (!mounted) return;
       setState(() => _isLoading = false);
 
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error al cargar configuración: $e'),
@@ -62,14 +64,16 @@ class _ConfiguracionImpresionScreenState
       await logger.info('UI', 'Detectando impresoras disponibles');
       final impresoras = await Printing.listPrinters();
 
+      if (!mounted) return;
       setState(() {
         _impresoras = impresoras;
 
         // Si hay una impresora configurada, buscarla en la lista
-        if (_configuracion?.impresoraNombre != null) {
+        final nombreConfigurado = _configuracion?.impresoraNombre;
+        if (nombreConfigurado != null) {
           try {
             _impresoraSeleccionada = impresoras.firstWhere(
-              (p) => p.name == _configuracion!.impresoraNombre,
+              (p) => p.name == nombreConfigurado,
             );
           } catch (e) {
             // Si no se encuentra la impresora configurada, usar la primera disponible
@@ -100,14 +104,16 @@ class _ConfiguracionImpresionScreenState
     try {
       await logger.info('UI', 'Guardando configuración de impresión');
 
+      final usarPorDefecto = _configuracion!.usarImpresoraPorDefecto;
       final configActualizada = _configuracion!.copyWith(
-        impresoraNombre: _configuracion!.usarImpresoraPorDefecto
-            ? null
-            : _impresoraSeleccionada?.name,
+        impresoraNombre:
+            usarPorDefecto ? null : _impresoraSeleccionada?.name,
+        clearImpresoraNombre: usarPorDefecto || _impresoraSeleccionada == null,
       );
 
       await _db.updateConfiguracionImpresion(configActualizada);
 
+      if (!mounted) return;
       setState(() {
         _configuracion = configActualizada;
         _isSaving = false;
@@ -129,9 +135,9 @@ class _ConfiguracionImpresionScreenState
     } catch (e, stackTrace) {
       await logger.error('UI', 'Error al guardar configuración de impresión',
           error: e, stackTrace: stackTrace);
+      if (!mounted) return;
       setState(() => _isSaving = false);
 
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error al guardar: $e'),
@@ -348,6 +354,18 @@ class _ConfiguracionImpresionScreenState
                 });
               },
               Icons.credit_card,
+            ),
+            _buildDocumentoCheckbox(
+              'Facturas Mixtas',
+              _configuracion!.imprimirFacturasMixtas,
+              (value) {
+                setState(() {
+                  _configuracion = _configuracion!.copyWith(
+                    imprimirFacturasMixtas: value,
+                  );
+                });
+              },
+              Icons.receipt,
             ),
             _buildDocumentoCheckbox(
               'Resumen General',
