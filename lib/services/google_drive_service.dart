@@ -283,9 +283,7 @@ class GoogleDriveService {
       }
 
       // Construir query escapando comillas y barra invertida
-      final nombreSeguro = nombreCarpeta
-          .replaceAll(r'\', r'\\')
-          .replaceAll("'", r"\'");
+      final nombreSeguro = escaparValorQuery(nombreCarpeta);
       String query =
           "mimeType='application/vnd.google-apps.folder' and name='$nombreSeguro' and trashed=false";
 
@@ -338,6 +336,11 @@ class GoogleDriveService {
       parentId: parentId,
     );
   }
+
+  /// Escapa un valor para incluirlo en una query de Google Drive.
+  static String escaparValorQuery(String valor) => valor
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'");
 
   /// Cierra el cliente de autenticación
   void cerrar() {

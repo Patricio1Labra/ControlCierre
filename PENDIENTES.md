@@ -217,7 +217,7 @@ Backlog consolidado y priorizado de la auditoría.
   `windows/runner/main.cpp:33`, `Runner.rc`), sin single-instance lock (dos
   instancias pueden crear sesiones/DB duplicadas).
 
-- [ ] **55. Cobertura de tests insuficiente.**
+- [x] **55. Cobertura de tests insuficiente.**
   Solo smoke test y `test/pdf_service_test.dart`. Faltan tests de updater
   (zip-slip, hash, versiones), logger (sanitización/deadlock), DB/migraciones,
   Drive query escaping, RUT, cálculos y flujos de guardado.
@@ -251,10 +251,10 @@ Backlog consolidado y priorizado de la auditoría.
 ## Estado de verificación (2026-12-16)
 
 - `flutter analyze --no-pub`: sin issues.
-- `flutter test --no-pub`: 12 tests en verde (`test/pdf_service_test.dart`, `test/widget_test.dart`, `test/validaciones_test.dart`, `test/cierre_totales_test.dart`, `test/update_service_test.dart`, `test/logger_service_test.dart`).
+- `flutter test --no-pub`: 17 tests en verde (`test/pdf_service_test.dart`, `test/widget_test.dart`, `test/validaciones_test.dart`, `test/cierre_totales_test.dart`, `test/update_service_test.dart`, `test/logger_service_test.dart`, `test/database_service_test.dart`, `test/google_drive_service_test.dart`).
 - **51:** pantallas divididas con `part`/extensiones (`cierre_diario_*`, `editar_cierre_*`), servicio térmico separado en `thermal_print_service.dart` + `thermal_print_tickets.dart`, widgets compartidos en `cierre_widgets.dart`, formatters en `input_formatters.dart`, totales/formato/validaciones centralizados; se eliminó `provider`.
 - **53:** `IconButton` con área mínima 48 dp y tooltip, textos explícitos ≥14 px y `Semantics` en encabezados de secciones, paneles, totales y categorías; las categorías ya no dependen solo del color (incluyen etiqueta textual).
-- **55 (parcial):** cubiertos RUT/hora, totales, comparación de versiones, selección de asset, zip-slip, sanitización del logger y no-bloqueo del logger; faltan tests de DB/migraciones, escaping Drive y flujos de guardado.
+- **55:** cubiertos RUT/hora, totales, comparación de versiones, selección de asset, zip-slip, sanitización/no-bloqueo del logger, configuración de impresión, transacciones de auditoría y guardado de edición de cierre, y escaping de queries de Drive.
 - Punto 41: credenciales/tokens de Drive migrados a `flutter_secure_storage` (se limpian las columnas SQLite), y la subida a Drive recorre todas las rutas generadas.
 - Dependencias: se quitaron `provider`, `cupertino_icons` y todos los `dependency_overrides`; se agregaron `material_ui`, `cupertino_ui`, `package_info_plus` y `flutter_secure_storage`.
 - Nota de empaquetado: `git push` no se ejecutó por restricción de la sesión.

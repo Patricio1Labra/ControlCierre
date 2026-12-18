@@ -25,6 +25,20 @@ class DatabaseService {
     return _database!;
   }
 
+  /// Abre la base en una ruta explícita (usado por pruebas).
+  Future<void> abrirEnRutaParaPruebas(String path) async {
+    await close();
+    _database = await openDatabase(
+      path,
+      version: 15,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: _createDB,
+      onUpgrade: _onUpgrade,
+    );
+  }
+
   Future<Database> _initDB(String filePath) async {
     final directory = await getApplicationDocumentsDirectory();
     final path = join(directory.path, filePath);
