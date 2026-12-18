@@ -54,6 +54,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioFactura() {
     final numeroController = _facturaNumeroController;
+    final focusInicio = _focusDeFormulario('factura');
 
     final montoContadoController = _facturaContadoController;
     final montoCreditoController = _facturaCreditoController;
@@ -95,6 +96,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           numeroController.clear();
           montoContadoController.clear();
           montoCreditoController.clear();
+          _enfocarInicioFormulario('factura');
         });
 
     return StatefulBuilder(
@@ -122,6 +124,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
                   children: [
                     CampoFormularioCierre(
                   controller: numeroController,
+                  focusNode: focusInicio,
                   label: _modoFerreteria
                             ? 'Número (autoincrementa)'
                             : 'Número',
@@ -131,18 +134,22 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
                   helperText: _modoFerreteria
                             ? 'Editable para cambios de folio'
                             : null,
+                  onSubmitted: (_) => agregar(),
                 ),
                     const SizedBox(height: 8),
                     CampoFormularioCierre(
                   controller: montoContadoController,
+                  textInputAction: TextInputAction.next,
                   label: 'Monto Contado',
                   keyboardType: TextInputType.number,
                   inputFormatters: [PesoInputFormatter()],
                   prefixText: '\$ ',
+                  onSubmitted: (_) => agregar(),
                 ),
                     const SizedBox(height: 8),
                     CampoFormularioCierre(
                   controller: montoCreditoController,
+                  textInputAction: TextInputAction.done,
                   label: 'Monto Crédito',
                   keyboardType: TextInputType.number,
                   inputFormatters: [PesoInputFormatter()],
@@ -170,6 +177,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioBoletaCredito() {
     final rutController = _boletaRutController;
+    final focusInicio = _focusDeFormulario('boleta');
 
     final montoController = _boletaMontoController;
 
@@ -194,6 +202,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           rutController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('boleta');
         });
 
     return Card(
@@ -213,16 +222,18 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: rutController,
+                  focusNode: focusInicio,
                   label: 'RUT Cliente (opcional)',
                   textInputAction: TextInputAction.next,
                   inputFormatters: [RutInputFormatter()],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),
@@ -245,6 +256,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioPago() {
     final rutController = _pagoRutController;
+    final focusInicio = _focusDeFormulario('pago');
 
     final montoController = _pagoMontoController;
 
@@ -269,6 +281,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           rutController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('pago');
         });
 
     return Card(
@@ -288,16 +301,18 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: rutController,
+                  focusNode: focusInicio,
                   label: 'RUT Cliente (opcional)',
                   textInputAction: TextInputAction.next,
                   inputFormatters: [RutInputFormatter()],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),
@@ -320,6 +335,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioTransferencia() {
     final montoController = _transferenciaMontoController;
+    final focusInicio = _focusDeFormulario('transferencia');
 
     final numeroBoletaFacturaController = _transferenciaNumeroController;
 
@@ -342,6 +358,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           montoController.clear();
           numeroBoletaFacturaController.clear();
+          _enfocarInicioFormulario('transferencia');
         });
 
     return Card(
@@ -361,14 +378,17 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: numeroBoletaFacturaController,
+                  focusNode: focusInicio,
                   label: 'Número de Boleta o Factura (opcional)',
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
+                  textInputAction: TextInputAction.done,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
                   inputFormatters: [PesoInputFormatter()],
@@ -393,6 +413,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioCheque() {
     final numeroController = _chequeNumeroController;
+    final focusInicio = _focusDeFormulario('cheque');
 
     final rutController = _chequeRutController;
 
@@ -424,6 +445,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           numeroController.clear();
           rutController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('cheque');
         });
 
     return Card(
@@ -443,10 +465,12 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: numeroController,
+                  focusNode: focusInicio,
                   label: 'Número (opcional)',
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
@@ -454,13 +478,14 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
                   label: 'RUT (opcional)',
                   textInputAction: TextInputAction.next,
                   inputFormatters: [RutInputFormatter()],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),
@@ -483,6 +508,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioDeposito() {
     final montoController = _depositoMontoController;
+    final focusInicio = _focusDeFormulario('deposito');
     final horaController = _depositoHoraController;
 
     Future<void> agregar() => _runAlta(() async {
@@ -506,6 +532,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           montoController.clear();
           horaController.clear();
+          _enfocarInicioFormulario('deposito');
         });
 
     return Card(
@@ -525,13 +552,17 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: montoController,
+                  focusNode: focusInicio,
+                  textInputAction: TextInputAction.next,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
                   inputFormatters: [PesoInputFormatter()],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: horaController,
+                  textInputAction: TextInputAction.done,
                   label: 'Hora (opcional, HH:mm)',
                   keyboardType: TextInputType.datetime,
                   inputFormatters: [
@@ -539,6 +570,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
                     LengthLimitingTextInputFormatter(4),
                     HoraInputFormatter(),
                   ],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -559,6 +591,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioNotaCredito() {
     final numeroController = _notaNumeroController;
+    final focusInicio = _focusDeFormulario('nota');
 
     final montoController = _notaMontoController;
 
@@ -585,6 +618,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           numeroController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('nota');
         });
 
     return Card(
@@ -604,17 +638,19 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: numeroController,
+                  focusNode: focusInicio,
                   label: 'Número',
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),
@@ -637,6 +673,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioOtros() {
     final motivoController = _otrosMotivoController;
+    final focusInicio = _focusDeFormulario('otros');
 
     final montoController = _otrosMontoController;
 
@@ -662,6 +699,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           motivoController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('otros');
         });
 
     return Card(
@@ -699,15 +737,17 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
               children: [
                 CampoFormularioCierre(
                   controller: motivoController,
+                  focusNode: focusInicio,
                   label: 'Motivo',
                   textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => agregar(),
                 ),
                 const SizedBox(height: 8),
                 CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),
@@ -730,6 +770,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
 
   Widget _buildFormularioDonJose() {
     final numeroController = _donJoseNumeroController;
+    final focusInicio = _focusDeFormulario('don_jose');
 
     final montoController = _donJoseMontoController;
 
@@ -758,6 +799,7 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           await _cargarDatos();
           numeroController.clear();
           montoController.clear();
+          _enfocarInicioFormulario('don_jose');
         });
 
     return StatefulBuilder(
@@ -797,17 +839,19 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
                   children: [
                     CampoFormularioCierre(
                   controller: numeroController,
+                  focusNode: focusInicio,
                   label: 'Número (opcional)',
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => agregar(),
                 ),
                     const SizedBox(height: 8),
                     CampoFormularioCierre(
                   controller: montoController,
                   label: 'Monto',
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
                   inputFormatters: [PesoInputFormatter()],
                   onSubmitted: (_) => agregar(),
                 ),

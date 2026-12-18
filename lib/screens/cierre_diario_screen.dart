@@ -187,6 +187,18 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
   final _donJoseNumeroController = TextEditingController();
   final _donJoseMontoController = TextEditingController();
   final _panelListasScrollController = ScrollController();
+  final Map<String, FocusNode> _focusInicioFormulario = {};
+
+  FocusNode _focusDeFormulario(String clave) =>
+      _focusInicioFormulario.putIfAbsent(clave, FocusNode.new);
+
+  void _enfocarInicioFormulario(String clave) {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final nodo = _focusInicioFormulario[clave];
+      if (nodo != null && nodo.canRequestFocus) nodo.requestFocus();
+    });
+  }
 
   // Configuraciones
 
@@ -486,6 +498,9 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     _donJoseNumeroController.dispose();
     _donJoseMontoController.dispose();
     _panelListasScrollController.dispose();
+    for (final nodo in _focusInicioFormulario.values) {
+      nodo.dispose();
+    }
     super.dispose();
   }
 

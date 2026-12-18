@@ -145,6 +145,7 @@ class SeccionFormularioCierre extends StatelessWidget {
 /// Campo de texto uniforme con etiqueta y formato accesible.
 class CampoFormularioCierre extends StatelessWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String label;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
@@ -156,6 +157,7 @@ class CampoFormularioCierre extends StatelessWidget {
   const CampoFormularioCierre({
     super.key,
     required this.controller,
+    this.focusNode,
     required this.label,
     this.keyboardType,
     this.textInputAction,
@@ -169,6 +171,7 @@ class CampoFormularioCierre extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       decoration: InputDecoration(
         labelText: label,
         helperText: helperText,
