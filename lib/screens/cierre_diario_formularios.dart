@@ -96,17 +96,12 @@ extension _CierreDiarioFormularios on _CierreDiarioScreenState {
           numeroController.clear();
           montoContadoController.clear();
           montoCreditoController.clear();
+          _sugerirProximoNumeroFacturaSiCorresponde();
           _enfocarInicioFormulario('factura');
         });
 
     return StatefulBuilder(
       builder: (context, setStateLocal) {
-        // Si está en modo ferretería, establecer el próximo número automáticamente como sugerencia
-
-        if (_modoFerreteria && numeroController.text.isEmpty) {
-          numeroController.text = (_ultimoNumeroFactura + 1).toString();
-        }
-
         return Card(
           child: ExpansionTile(
             key: ValueKey('factura_$_panelExpandido'),

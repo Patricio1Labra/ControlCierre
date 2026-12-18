@@ -597,16 +597,17 @@ extension _CierreDiarioConfiguracion on _CierreDiarioScreenState {
                   if (!mounted) return;
 
                   _actualizarEstado(() {
-                    nombreCaja = nombreCaja;
-                    modoFerreteria = modoFerreteria;
-                    panelesVisibles
+                    _nombreCaja = nombreCaja;
+                    _modoFerreteria = modoFerreteria;
+                    _panelesVisibles
                       ..clear()
                       ..addAll(panelesVisibles);
-                    rutaGuardadoLocal = rutaGuardadoLocal;
-                    rutaGuardadoServidor = rutaGuardadoServidor;
+                    _rutaGuardadoLocal = rutaGuardadoLocal;
+                    _rutaGuardadoServidor = rutaGuardadoServidor;
                     _printerName =
                         usarDefault ? '' : (selectedPrinter ?? '');
                   });
+                  _sugerirProximoNumeroFacturaSiCorresponde();
 
                   navigator.pop();
 

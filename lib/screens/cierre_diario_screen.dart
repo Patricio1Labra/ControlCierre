@@ -15,6 +15,7 @@ import 'package:intl/intl.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:printing/printing.dart';
+import 'package:sqflite/sqflite.dart';
 
 import '../models/cierre_caja.dart';
 
@@ -25,6 +26,8 @@ import '../models/boleta_credito.dart';
 import '../models/pago.dart';
 
 import '../models/movimiento_simple.dart';
+
+import '../models/correccion_cierre.dart';
 
 import '../models/tarjeta.dart';
 
@@ -136,6 +139,50 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
       backgroundColor: Colors.red,
       duration: const Duration(seconds: 2),
     ));
+  }
+
+  void _mostrarErrorDialogo(BuildContext dialogContext, String mensaje) {
+    ScaffoldMessenger.of(dialogContext).showSnackBar(
+      SnackBar(
+        content: Text(mensaje),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  CorreccionCierre _crearCorreccion(String descripcion, String tipoDoc,
+      String? numeroDoc, String campo, String? valorAntes, String? valorNuevo) {
+    return CorreccionCierre(
+      cierreId: _cierreActual!.id!,
+      fechaCorreccion: DateTime.now(),
+      tipoDocumento: tipoDoc,
+      numeroDocumento: numeroDoc,
+      campoModificado: campo,
+      valorAnterior: valorAntes,
+      valorNuevo: valorNuevo,
+      descripcion: descripcion,
+    );
+  }
+
+  Future<void> _aplicarAtomico({
+    required Future<dynamic> Function(DatabaseExecutor db) operacion,
+    required String descripcion,
+    required String tipoDoc,
+    String? numeroDoc,
+    required String campo,
+    String? valorAntes,
+    String? valorNuevo,
+  }) async {
+    final correccion = _crearCorreccion(
+      descripcion,
+      tipoDoc,
+      numeroDoc,
+      campo,
+      valorAntes,
+      valorNuevo,
+    );
+    await _db.ejecutarAtomico(operacion, correccion: correccion);
   }
 
   bool _validarRut(String rut) => validaciones.validarRut(rut);
@@ -261,6 +308,12 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
     await _cargarCierreActual();
   }
 
+  void _sugerirProximoNumeroFacturaSiCorresponde() {
+    if (_modoFerreteria && _facturaNumeroController.text.isEmpty) {
+      _facturaNumeroController.text = (_ultimoNumeroFactura + 1).toString();
+    }
+  }
+
   Future<void> _cargarPreferencias() async {
     final modoFerreteria = await PreferencesService.getModoFerreteria();
 
@@ -297,6 +350,7 @@ class _CierreDiarioScreenState extends State<CierreDiarioScreen> {
 
       _panelesVisibles.addAll(panelesVisibles);
     });
+    _sugerirProximoNumeroFacturaSiCorresponde();
   }
 
   Future<void> _cargarCierreActual() async {

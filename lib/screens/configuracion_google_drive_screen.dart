@@ -419,6 +419,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 12),
                           TextField(
                             controller: _clientIdController,
+                            textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               labelText: 'Client ID',
                               hintText: 'xxx.apps.googleusercontent.com',
@@ -428,6 +429,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 12),
                           TextField(
                             controller: _clientSecretController,
+                            textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               labelText: 'Client Secret',
                               hintText: 'GOCSPX-xxx',
@@ -485,6 +487,10 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 12),
                           TextField(
                             controller: _carpetaIdController,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) {
+                              if (!_guardando) _guardarConfiguracion();
+                            },
                             decoration: const InputDecoration(
                               labelText: 'ID de carpeta',
                               hintText: '1a2B3c4D5e6F7g8H9i0J',

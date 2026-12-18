@@ -1,7 +1,6 @@
 part of 'editar_cierre_screen.dart';
 
 extension _EditarCierreAgregar on _EditarCierreScreenState {
-  // MÉTODOS PARA AGREGAR NUEVOS DOCUMENTOS
   Future<void> _agregarFactura() async {
     final numeroController = TextEditingController();
     final montoContadoController = TextEditingController();
@@ -9,14 +8,38 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+      builder: (dialogContext) {
+        void agregar() {
+          final numero = numeroController.text.trim();
+          if (numero.isEmpty) {
+            _mostrarErrorDialogo(dialogContext, 'Ingrese el número');
+            return;
+          }
+          final nc = _monto(montoContadoController.text);
+          final cr = _monto(montoCreditoController.text);
+          if (nc + cr <= 0) {
+            _mostrarErrorDialogo(
+                dialogContext, 'El monto debe ser mayor a 0');
+            return;
+          }
+          Navigator.pop(dialogContext, {
+            'numero': numero,
+            'montoContado': nc,
+            'montoCredito': cr,
+          });
+          return;
+        }
+
+        return AlertDialog(
           title: const Text('Agregar Factura'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: numeroController,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => agregar(),
                 decoration:
                     const InputDecoration(labelText: 'Número de Factura'),
                 keyboardType: TextInputType.number,
@@ -25,6 +48,8 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
               const SizedBox(height: 16),
               TextField(
                 controller: montoContadoController,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => agregar(),
                 decoration: const InputDecoration(
                     labelText: 'Monto Contado', prefixText: '\$'),
                 keyboardType: TextInputType.number,
@@ -33,6 +58,8 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
               const SizedBox(height: 16),
               TextField(
                 controller: montoCreditoController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => agregar(),
                 decoration: const InputDecoration(
                     labelText: 'Monto Crédito', prefixText: '\$'),
                 keyboardType: TextInputType.number,
@@ -42,32 +69,15 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancelar')),
             TextButton(
-              onPressed: () {
-                final numero = numeroController.text;
-                final nc = double.tryParse(montoContadoController.text
-                        .replaceAll('.', '')
-                        .replaceAll(',', '')) ??
-                    0;
-                final cr = double.tryParse(montoCreditoController.text
-                        .replaceAll('.', '')
-                        .replaceAll(',', '')) ??
-                    0;
-                if (numero.isNotEmpty && (nc + cr) > 0) {
-                  Navigator.pop(context, {
-                    'numero': numero,
-                    'montoContado': nc,
-                    'montoCredito': cr,
-                  });
-                }
-              },
+              onPressed: agregar,
               child: const Text('Agregar'),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
 
     numeroController.dispose();
@@ -108,48 +118,59 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Agregar Boleta Crédito'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: rutController,
-              decoration: const InputDecoration(labelText: 'RUT'),
-              inputFormatters: [RutInputFormatter()],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: montoController,
-              decoration:
-                  const InputDecoration(labelText: 'Monto', prefixText: '\$'),
-              keyboardType: TextInputType.number,
-              inputFormatters: [PesoInputFormatter()],
+      builder: (dialogContext) {
+        void agregar() {
+          final rut = rutController.text.trim();
+          final monto = _monto(montoController.text);
+          if (rut.isEmpty || !_validarRut(rut)) {
+            _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+            return;
+          }
+          if (monto <= 0) {
+            _mostrarErrorDialogo(
+                dialogContext, 'El monto debe ser mayor a 0');
+            return;
+          }
+          Navigator.pop(dialogContext, {'rut': rut, 'monto': monto});
+          return;
+        }
+
+        return AlertDialog(
+          title: const Text('Agregar Boleta Crédito'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: rutController,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => agregar(),
+                decoration: const InputDecoration(labelText: 'RUT'),
+                inputFormatters: [RutInputFormatter()],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: montoController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => agregar(),
+                decoration:
+                    const InputDecoration(labelText: 'Monto', prefixText: '\$'),
+                keyboardType: TextInputType.number,
+                inputFormatters: [PesoInputFormatter()],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar')),
+            TextButton(
+              onPressed: agregar,
+              child: const Text('Agregar'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          TextButton(
-            onPressed: () {
-              final rut = rutController.text.trim();
-              final texto =
-                  montoController.text.replaceAll('.', '').replaceAll(',', '');
-              final monto = double.tryParse(texto);
-              if (!_validarRut(rut)) {
-                _mostrarErrorDialogo(context, 'RUT inválido');
-                return;
-              }
-              if (rut.isNotEmpty && monto != null && monto > 0) {
-                Navigator.pop(context, {'rut': rut, 'monto': monto});
-              }
-            },
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     rutController.dispose();
@@ -183,48 +204,59 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Agregar Pago'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: rutController,
-              decoration: const InputDecoration(labelText: 'RUT'),
-              inputFormatters: [RutInputFormatter()],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: montoController,
-              decoration:
-                  const InputDecoration(labelText: 'Monto', prefixText: '\$'),
-              keyboardType: TextInputType.number,
-              inputFormatters: [PesoInputFormatter()],
+      builder: (dialogContext) {
+        void agregar() {
+          final rut = rutController.text.trim();
+          final monto = _monto(montoController.text);
+          if (rut.isEmpty || !_validarRut(rut)) {
+            _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+            return;
+          }
+          if (monto <= 0) {
+            _mostrarErrorDialogo(
+                dialogContext, 'El monto debe ser mayor a 0');
+            return;
+          }
+          Navigator.pop(dialogContext, {'rut': rut, 'monto': monto});
+          return;
+        }
+
+        return AlertDialog(
+          title: const Text('Agregar Pago'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: rutController,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => agregar(),
+                decoration: const InputDecoration(labelText: 'RUT'),
+                inputFormatters: [RutInputFormatter()],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: montoController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => agregar(),
+                decoration:
+                    const InputDecoration(labelText: 'Monto', prefixText: '\$'),
+                keyboardType: TextInputType.number,
+                inputFormatters: [PesoInputFormatter()],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar')),
+            TextButton(
+              onPressed: agregar,
+              child: const Text('Agregar'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          TextButton(
-            onPressed: () {
-              final rut = rutController.text.trim();
-              final texto =
-                  montoController.text.replaceAll('.', '').replaceAll(',', '');
-              final monto = double.tryParse(texto);
-              if (!_validarRut(rut)) {
-                _mostrarErrorDialogo(context, 'RUT inválido');
-                return;
-              }
-              if (rut.isNotEmpty && monto != null && monto > 0) {
-                Navigator.pop(context, {'rut': rut, 'monto': monto});
-              }
-            },
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     rutController.dispose();
@@ -255,82 +287,103 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
     final montoController = TextEditingController();
     final numeroController = TextEditingController();
     final rutController = TextEditingController();
+    final esOtros = tipo == 'otros_entrada' || tipo == 'otros_salida';
+    const tiposConNumero = {'cheque', 'nota_credito', 'transferencia'};
 
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Agregar $tipoNombre'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (tipo == 'cheque' ||
-                tipo == 'nota_credito' ||
-                tipo == 'transferencia')
-              TextField(
-                controller: numeroController,
-                decoration: InputDecoration(
-                    labelText: tipo == 'cheque'
-                        ? 'Número de Cheque (opcional)'
-                        : tipo == 'transferencia'
-                            ? 'Número de Boleta o Factura (opcional)'
-                            : 'Número de Nota (opcional)'),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              ),
-            if (tipo == 'cheque') ...[
+      builder: (dialogContext) {
+        void agregar() {
+          final texto = numeroController.text.trim();
+          final monto = _monto(montoController.text);
+          final rutTexto = rutController.text.trim();
+          if (esOtros && texto.isEmpty) {
+            _mostrarErrorDialogo(dialogContext, 'Ingrese el motivo');
+            return;
+          }
+          if (rutTexto.isNotEmpty &&
+              rutTexto != 'N/A' &&
+              !_validarRut(rutTexto)) {
+            _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+            return;
+          }
+          if (monto <= 0) {
+            _mostrarErrorDialogo(
+                dialogContext, 'El monto debe ser mayor a 0');
+            return;
+          }
+          Navigator.pop(dialogContext, {
+            'monto': monto,
+            'numero': texto,
+            'rut': rutTexto,
+          });
+          return;
+        }
+
+        return AlertDialog(
+          title: Text('Agregar $tipoNombre'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (tiposConNumero.contains(tipo))
+                TextField(
+                  controller: numeroController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => agregar(),
+                  decoration: InputDecoration(
+                      labelText: tipo == 'cheque'
+                          ? 'Número de Cheque (opcional)'
+                          : tipo == 'transferencia'
+                              ? 'Número de Boleta o Factura (opcional)'
+                              : 'Número de Nota (opcional)'),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                ),
+              if (tipo == 'cheque') ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: rutController,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => agregar(),
+                  decoration:
+                      const InputDecoration(labelText: 'RUT (opcional)'),
+                  inputFormatters: [RutInputFormatter()],
+                ),
+              ],
+              if (esOtros)
+                TextField(
+                  controller: numeroController,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => agregar(),
+                  decoration: const InputDecoration(labelText: 'Motivo'),
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+              if (esOtros) const SizedBox(height: 16),
               const SizedBox(height: 16),
               TextField(
-                controller: rutController,
-                decoration: const InputDecoration(labelText: 'RUT (opcional)'),
-                inputFormatters: [RutInputFormatter()],
+                controller: montoController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => agregar(),
+                decoration:
+                    const InputDecoration(labelText: 'Monto', prefixText: '\$'),
+                keyboardType: TextInputType.number,
+                inputFormatters: [PesoInputFormatter()],
               ),
             ],
-            if (tipo == 'otros_entrada' || tipo == 'otros_salida')
-              TextField(
-                controller: numeroController,
-                decoration: const InputDecoration(labelText: 'Motivo'),
-                textCapitalization: TextCapitalization.sentences,
-              ),
-            if (tipo == 'otros_entrada' || tipo == 'otros_salida')
-              const SizedBox(height: 16),
-            const SizedBox(height: 16),
-            TextField(
-              controller: montoController,
-              decoration:
-                  const InputDecoration(labelText: 'Monto', prefixText: '\$'),
-              keyboardType: TextInputType.number,
-              inputFormatters: [PesoInputFormatter()],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar')),
+            TextButton(
+              onPressed: agregar,
+              child: const Text('Agregar'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          TextButton(
-            onPressed: () {
-              final texto =
-                  montoController.text.replaceAll('.', '').replaceAll(',', '');
-              final monto = double.tryParse(texto);
-              final rutTexto = rutController.text.trim();
-              if (rutTexto.isNotEmpty &&
-                  rutTexto != 'N/A' &&
-                  !_validarRut(rutTexto)) {
-                _mostrarErrorDialogo(context, 'RUT inválido');
-                return;
-              }
-              if (monto != null && monto > 0) {
-                Navigator.pop(context, {
-                  'monto': monto,
-                  'numero': numeroController.text.trim(),
-                  'rut': rutTexto,
-                });
-              }
-            },
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     montoController.dispose();
@@ -362,5 +415,4 @@ extension _EditarCierreAgregar on _EditarCierreScreenState {
       await _cargarDatos();
     }
   }
-
 }

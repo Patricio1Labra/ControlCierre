@@ -73,6 +73,12 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
     return '\$${_numberFormat.format(amount)}';
   }
 
+  double _monto(String texto) {
+    return double.tryParse(
+            texto.replaceAll('.', '').replaceAll(',', '').trim()) ??
+        0;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -301,6 +307,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                                         prefixText: '\$',
                                         border: OutlineInputBorder()),
                                     keyboardType: TextInputType.number,
+                                    textInputAction: TextInputAction.next,
                                     inputFormatters: [PesoInputFormatter()],
                                   ),
                                   const SizedBox(height: 16),
@@ -316,6 +323,7 @@ class _EditarCierreScreenState extends State<EditarCierreScreen> {
                                         prefixText: '\$',
                                         border: OutlineInputBorder()),
                                     keyboardType: TextInputType.number,
+                                    textInputAction: TextInputAction.done,
                                     inputFormatters: [PesoInputFormatter()],
                                   ),
                                 ],

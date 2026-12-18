@@ -7,6 +7,17 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
     final montoCreditoController =
         TextEditingController(text: _numberFormat.format(factura.montoCredito));
 
+    void guardar(BuildContext dialogContext) {
+      final nc = _monto(montoContadoController.text);
+      final cr = _monto(montoCreditoController.text);
+      if (nc + cr <= 0) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El monto debe ser mayor a 0');
+        return;
+      }
+      Navigator.pop(dialogContext, {'contado': nc, 'credito': cr});
+    }
+
     final resultado = await showDialog<Map<String, double>?>(
       context: context,
       builder: (context) => AlertDialog(
@@ -16,6 +27,9 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
           children: [
             TextField(
               controller: montoContadoController,
+              autofocus: true,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => guardar(context),
               decoration: const InputDecoration(
                   labelText: 'Monto Contado', prefixText: '\$'),
               keyboardType: TextInputType.number,
@@ -24,6 +38,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
             const SizedBox(height: 12),
             TextField(
               controller: montoCreditoController,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => guardar(context),
               decoration: const InputDecoration(
                   labelText: 'Monto Crédito', prefixText: '\$'),
               keyboardType: TextInputType.number,
@@ -36,19 +52,7 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancelar')),
           TextButton(
-            onPressed: () {
-              final nc = double.tryParse(montoContadoController.text
-                      .replaceAll('.', '')
-                      .replaceAll(',', '')) ??
-                  0;
-              final cr = double.tryParse(montoCreditoController.text
-                      .replaceAll('.', '')
-                      .replaceAll(',', '')) ??
-                  0;
-              if (nc + cr > 0) {
-                Navigator.pop(context, {'contado': nc, 'credito': cr});
-              }
-            },
+            onPressed: () => guardar(context),
             child: const Text('Guardar'),
           ),
         ],
@@ -124,6 +128,25 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
         TextEditingController(text: _numberFormat.format(boleta.monto));
     final rutController = TextEditingController(text: boleta.rut);
 
+    void guardar(BuildContext dialogContext) {
+      final nuevoMonto = _monto(montoController.text);
+      if (nuevoMonto <= 0) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El monto debe ser mayor a 0');
+        return;
+      }
+      final rutTexto = rutController.text.trim();
+      final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
+      if (!sinRut && !_validarRut(rutTexto)) {
+        _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+        return;
+      }
+      Navigator.pop(dialogContext, {
+        'monto': nuevoMonto,
+        'rut': sinRut ? '' : rutTexto,
+      });
+    }
+
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => AlertDialog(
@@ -137,6 +160,9 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                 labelText: 'RUT',
                 border: OutlineInputBorder(),
               ),
+              autofocus: true,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => guardar(context),
               inputFormatters: [RutInputFormatter()],
             ),
             const SizedBox(height: 12),
@@ -144,6 +170,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
               controller: montoController,
               decoration:
                   const InputDecoration(labelText: 'Monto', prefixText: '\$'),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => guardar(context),
               keyboardType: TextInputType.number,
               inputFormatters: [PesoInputFormatter()],
             ),
@@ -154,24 +182,7 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancelar')),
           TextButton(
-            onPressed: () {
-              final texto =
-                  montoController.text.replaceAll('.', '').replaceAll(',', '');
-              final nuevoMonto = double.tryParse(texto);
-              final rutTexto = rutController.text.trim();
-              if (rutTexto.isNotEmpty &&
-                  rutTexto != 'N/A' &&
-                  !_validarRut(rutTexto)) {
-                _mostrarErrorDialogo(context, 'RUT inválido');
-                return;
-              }
-              if (nuevoMonto != null && nuevoMonto > 0) {
-                Navigator.pop(context, {
-                  'monto': nuevoMonto,
-                  'rut': rutTexto.isEmpty ? 'N/A' : rutTexto,
-                });
-              }
-            },
+            onPressed: () => guardar(context),
             child: const Text('Guardar'),
           ),
         ],
@@ -239,6 +250,25 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
         TextEditingController(text: _numberFormat.format(pago.monto));
     final rutController = TextEditingController(text: pago.rut);
 
+    void guardar(BuildContext dialogContext) {
+      final nuevoMonto = _monto(montoController.text);
+      if (nuevoMonto <= 0) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El monto debe ser mayor a 0');
+        return;
+      }
+      final rutTexto = rutController.text.trim();
+      final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
+      if (!sinRut && !_validarRut(rutTexto)) {
+        _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+        return;
+      }
+      Navigator.pop(dialogContext, {
+        'monto': nuevoMonto,
+        'rut': sinRut ? '' : rutTexto,
+      });
+    }
+
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => AlertDialog(
@@ -252,6 +282,9 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                 labelText: 'RUT',
                 border: OutlineInputBorder(),
               ),
+              autofocus: true,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (_) => guardar(context),
               inputFormatters: [RutInputFormatter()],
             ),
             const SizedBox(height: 12),
@@ -259,6 +292,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
               controller: montoController,
               decoration:
                   const InputDecoration(labelText: 'Monto', prefixText: '\$'),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => guardar(context),
               keyboardType: TextInputType.number,
               inputFormatters: [PesoInputFormatter()],
             ),
@@ -269,24 +304,7 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancelar')),
           TextButton(
-            onPressed: () {
-              final texto =
-                  montoController.text.replaceAll('.', '').replaceAll(',', '');
-              final nuevoMonto = double.tryParse(texto);
-              final rutTexto = rutController.text.trim();
-              if (rutTexto.isNotEmpty &&
-                  rutTexto != 'N/A' &&
-                  !_validarRut(rutTexto)) {
-                _mostrarErrorDialogo(context, 'RUT inválido');
-                return;
-              }
-              if (nuevoMonto != null && nuevoMonto > 0) {
-                Navigator.pop(context, {
-                  'monto': nuevoMonto,
-                  'rut': rutTexto.isEmpty ? 'N/A' : rutTexto,
-                });
-              }
-            },
+            onPressed: () => guardar(context),
             child: const Text('Guardar'),
           ),
         ],
@@ -381,6 +399,76 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
 
     bool donJoseEsBoleta = mov.numero?.startsWith('Boleta') == true;
 
+    void guardar(BuildContext dialogContext) {
+      final nuevoMonto = _monto(montoController.text);
+      if (nuevoMonto <= 0) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El monto debe ser mayor a 0');
+        return;
+      }
+      if (esDeposito && !_validarHora(horaController.text.trim())) {
+        _mostrarErrorDialogo(dialogContext, 'Hora inválida (use HH:mm)');
+        return;
+      }
+      if (esOtros && numeroController.text.trim().isEmpty) {
+        _mostrarErrorDialogo(dialogContext, 'Ingrese el motivo');
+        return;
+      }
+      final rutTexto = rutController.text.trim();
+      final sinRut = rutTexto.isEmpty || rutTexto == 'N/A';
+      if (esCheque && !sinRut && !_validarRut(rutTexto)) {
+        _mostrarErrorDialogo(dialogContext, 'RUT inválido');
+        return;
+      }
+
+      final numeroTexto = numeroController.text.trim();
+      if (mov.tipo == 'nota_credito' &&
+          numeroTexto.isNotEmpty &&
+          numeroTexto != mov.numero &&
+          _notasCredito.any(
+              (nc) => nc.numero == numeroTexto && nc.id != mov.id)) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El número de nota de crédito ya existe');
+        return;
+      }
+
+      String? numeroGuardado;
+      if (esOtros || esDonJose) {
+        if (esDonJose) {
+          final tipoDoc = donJoseEsBoleta ? 'Boleta' : 'Factura';
+          numeroGuardado = numeroTexto.isEmpty
+              ? tipoDoc
+              : '$tipoDoc $numeroTexto';
+        } else {
+          numeroGuardado = numeroTexto;
+        }
+      } else if (esTransferencia) {
+        numeroGuardado = numeroTexto.isEmpty ? null : numeroTexto;
+      } else if (esCheque) {
+        numeroGuardado = numeroTexto.isEmpty ? null : numeroTexto;
+      } else {
+        numeroGuardado = mov.numero;
+      }
+      if (esDonJose &&
+          numeroGuardado != null &&
+          numeroGuardado != mov.numero &&
+          _donJose.any(
+              (d) => d.numero == numeroGuardado && d.id != mov.id)) {
+        _mostrarErrorDialogo(
+            dialogContext, 'El número de Don José ya existe');
+        return;
+      }
+
+      Navigator.pop(dialogContext, {
+        'monto': nuevoMonto,
+        'rut': esTransferencia
+            ? null
+            : (esCheque ? (sinRut ? null : rutTexto) : mov.rut),
+        'numero': numeroGuardado,
+        'hora': esDeposito ? horaController.text.trim() : null,
+      });
+    }
+
     final resultado = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -408,6 +496,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 ),
@@ -420,6 +510,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 ),
@@ -431,6 +523,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   inputFormatters: [RutInputFormatter()],
                 ),
               ],
@@ -462,6 +556,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 ),
@@ -475,6 +571,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   keyboardType: TextInputType.text,
                 ),
               if (esOtros) const SizedBox(height: 12),
@@ -487,6 +585,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                     border: OutlineInputBorder(),
                   ),
                   keyboardType: TextInputType.datetime,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => guardar(context),
                   inputFormatters: [
                     HoraInputFormatter(),
                     LengthLimitingTextInputFormatter(5),
@@ -498,6 +598,8 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                 decoration:
                     const InputDecoration(labelText: 'Monto', prefixText: '\$'),
                 keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => guardar(context),
                 inputFormatters: [PesoInputFormatter()],
               ),
             ],
@@ -507,65 +609,7 @@ extension _EditarCierreEdicion on _EditarCierreScreenState {
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Cancelar')),
             TextButton(
-              onPressed: () {
-                final texto = montoController.text
-                    .replaceAll('.', '')
-                    .replaceAll(',', '');
-                final nuevoMonto = double.tryParse(texto);
-                if (esDeposito &&
-                    !_validarHora(horaController.text.trim())) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Hora inválida (use HH:mm)'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                  return;
-                }
-                final rutTexto = rutController.text.trim();
-                if (esCheque &&
-                    rutTexto.isNotEmpty &&
-                    rutTexto != 'N/A' &&
-                    !_validarRut(rutTexto)) {
-                  _mostrarErrorDialogo(context, 'RUT inválido');
-                  return;
-                }
-                if (nuevoMonto != null && nuevoMonto > 0) {
-                  String? numeroGuardado;
-                  if (esOtros || esDonJose) {
-                    if (esDonJose) {
-                      final tipoDoc = donJoseEsBoleta ? 'Boleta' : 'Factura';
-                      numeroGuardado = numeroController.text.isEmpty
-                          ? tipoDoc
-                          : '$tipoDoc ${numeroController.text}';
-                    } else if (numeroController.text.isNotEmpty) {
-                      numeroGuardado = numeroController.text;
-                    }
-                  } else if (esTransferencia) {
-                    numeroGuardado = numeroController.text.trim().isEmpty
-                        ? null
-                        : numeroController.text.trim();
-                  } else if (esCheque) {
-                    numeroGuardado = numeroController.text.isEmpty
-                        ? null
-                        : numeroController.text;
-                  } else {
-                    numeroGuardado = mov.numero;
-                  }
-
-                  Navigator.pop(context, {
-                    'monto': nuevoMonto,
-                    // Transferencias usan siempre la columna numero
-                    'rut': esTransferencia
-                        ? null
-                        : (esCheque
-                            ? (rutTexto.isEmpty ? null : rutTexto)
-                            : mov.rut),
-                    'numero': numeroGuardado,
-                    'hora': esDeposito ? horaController.text : null,
-                  });
-                }
-              },
+              onPressed: () => guardar(context),
               child: const Text('Guardar'),
             ),
           ],

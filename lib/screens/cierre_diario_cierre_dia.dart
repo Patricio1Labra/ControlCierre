@@ -653,6 +653,7 @@ extension _CierreDiarioCierreDia on _CierreDiarioScreenState {
                   ),
                 TextField(
                   controller: nombreCajeroController,
+                  autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Nombre del Cajero',
                     border: OutlineInputBorder(),
@@ -708,7 +709,8 @@ extension _CierreDiarioCierreDia on _CierreDiarioScreenState {
                     prefixText: '\$ ',
                   ),
                   keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.next,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => validarYProcesar('pdf'),
                   inputFormatters: [PesoInputFormatter()],
                   onChanged: (_) => setStateDialog(() => errorMessage = null),
                 ),
