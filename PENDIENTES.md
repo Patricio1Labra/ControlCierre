@@ -2,9 +2,8 @@
 
 Backlog consolidado y priorizado de la auditoría.
 
-- Puntos 1–16: corregidos (14 y 15 parciales; ver residuales en P1).
-- Puntos 17–25: pendientes originales.
-- Puntos 26–50: hallazgos nuevos de la auditoría actual.
+- Estado: todos los puntos 1–57 corregidos (14 y 15 con residuales cubiertos en 41).
+- Verificación vigente en `## Estado de verificación` al final.
 
 > Referencias `archivo:línea` aproximadas; verificar al abordar cada ítem.
 
