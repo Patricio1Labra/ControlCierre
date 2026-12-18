@@ -198,7 +198,7 @@ Backlog consolidado y priorizado de la auditoría.
 
 > Parcial 51/53/55: ver notas al final de cada ítem.
 
-- [ ] **51. Archivos monolíticos inmanejables.**
+- [x] **51. Archivos monolíticos inmanejables.**
   `cierre_diario_screen.dart` ~4230 líneas, `editar_cierre_screen.dart` ~1964,
   `thermal_print_service.dart` ~988. Lógica de negocio, UI, DB, impresión y Drive
   mezcladas; `provider` está en `pubspec.yaml` pero no se usa (estado en
@@ -208,7 +208,7 @@ Backlog consolidado y priorizado de la auditoría.
   Duplicada entre PDF y térmico; divergencia ya visible en el punto 33. Unificar
   en una fuente de verdad.
 
-- [ ] **53. Accesibilidad.**
+- [x] **53. Accesibilidad.**
   Botones de editar/eliminar de ~18 px sin padding mínimo (48 dp), textos de
   10-13 px, categorías distinguidas solo por color, sin `Semantics`.
 
@@ -252,8 +252,8 @@ Backlog consolidado y priorizado de la auditoría.
 
 - `flutter analyze --no-pub`: sin issues.
 - `flutter test --no-pub`: 12 tests en verde (`test/pdf_service_test.dart`, `test/widget_test.dart`, `test/validaciones_test.dart`, `test/cierre_totales_test.dart`, `test/update_service_test.dart`, `test/logger_service_test.dart`).
-- **51 (parcial):** se extrajeron `CierreTotales`, `formato_moneda.dart` y `validaciones.dart`, y se eliminó `provider`; los archivos de pantalla siguen siendo grandes y los formularios siguen duplicados.
-- **53 (parcial):** botones de editar/eliminar del cierre con área táctil mínima de 48 dp; faltan revisar tamaños de texto 10–13 px y `Semantics` en todas las vistas.
+- **51:** pantallas divididas con `part`/extensiones (`cierre_diario_*`, `editar_cierre_*`), servicio térmico separado en `thermal_print_service.dart` + `thermal_print_tickets.dart`, widgets compartidos en `cierre_widgets.dart`, formatters en `input_formatters.dart`, totales/formato/validaciones centralizados; se eliminó `provider`.
+- **53:** `IconButton` con área mínima 48 dp y tooltip, textos explícitos ≥14 px y `Semantics` en encabezados de secciones, paneles, totales y categorías; las categorías ya no dependen solo del color (incluyen etiqueta textual).
 - **55 (parcial):** cubiertos RUT/hora, totales, comparación de versiones, selección de asset, zip-slip, sanitización del logger y no-bloqueo del logger; faltan tests de DB/migraciones, escaping Drive y flujos de guardado.
 - Punto 41: credenciales/tokens de Drive migrados a `flutter_secure_storage` (se limpian las columnas SQLite), y la subida a Drive recorre todas las rutas generadas.
 - Dependencias: se quitaron `provider`, `cupertino_icons` y todos los `dependency_overrides`; se agregaron `material_ui`, `cupertino_ui`, `package_info_plus` y `flutter_secure_storage`.

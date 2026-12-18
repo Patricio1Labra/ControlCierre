@@ -159,7 +159,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
                         title: Text(correccion.descripcion),
                         subtitle: Text(
                           _dateTimeFormat.format(correccion.fechaCorreccion),
-                          style: const TextStyle(fontSize: 12),
+                          style: const TextStyle(fontSize: 14),
                         ),
                       ),
                     );
@@ -522,7 +522,7 @@ class _HistorialCierresScreenState extends State<HistorialCierresScreen> {
       appBar: AppBar(
         title: const Text('Historial de Cierres'),
         actions: [
-          IconButton(
+          IconButton(constraints: const BoxConstraints(minWidth: 48, minHeight: 48), 
             icon: const Icon(Icons.filter_list_off),
             tooltip: 'Limpiar filtros',
             onPressed: _fechaInicio != null || _fechaFin != null

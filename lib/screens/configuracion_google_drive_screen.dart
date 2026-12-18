@@ -312,7 +312,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
         title: const Text('Configuración Google Drive'),
         actions: [
           if (!_cargando)
-            IconButton(
+            IconButton(constraints: const BoxConstraints(minWidth: 48, minHeight: 48), 
               icon: _guardando
                   ? const SizedBox(
                       width: 20,
@@ -353,14 +353,14 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           SizedBox(height: 12),
                           Text(
                             'Usa OAuth2 para subir PDFs a tu Google Drive personal.',
-                            style: TextStyle(fontSize: 13),
+                            style: TextStyle(fontSize: 14),
                           ),
                           SizedBox(height: 8),
                           Text(
                             '• Inicia sesión con tu cuenta de Google\n'
                             '• Los archivos se guardan en tu Drive\n'
                             '• No necesitas compartir carpetas',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                            style: TextStyle(fontSize: 14, color: Colors.grey),
                           ),
                         ],
                       ),
@@ -414,7 +414,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 8),
                           const Text(
                             'Obtén estas credenciales desde Google Cloud Console',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                            style: TextStyle(fontSize: 14, color: Colors.grey),
                           ),
                           const SizedBox(height: 12),
                           TextField(
@@ -438,7 +438,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 8),
                           const Text(
                             'Por seguridad, las credenciales guardadas no se muestran.',
-                            style: TextStyle(fontSize: 11, color: Colors.orange, fontStyle: FontStyle.italic),
+                            style: TextStyle(fontSize: 14, color: Colors.orange, fontStyle: FontStyle.italic),
                           ),
                         ],
                       ),
@@ -480,7 +480,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                           const SizedBox(height: 8),
                           const Text(
                             'ID de la carpeta donde guardar los PDFs. Déjalo vacío para la raíz.',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                            style: TextStyle(fontSize: 14, color: Colors.grey),
                           ),
                           const SizedBox(height: 12),
                           TextField(
@@ -529,7 +529,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
                   const SizedBox(height: 8),
                   const Text(
                     'Prueba que la conexión funciona subiendo un archivo de prueba',
-                    style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
+                    style: TextStyle(fontSize: 14, color: Colors.grey, fontStyle: FontStyle.italic),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 24),
@@ -578,7 +578,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
             child: Center(
               child: Text(
                 numero,
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
               ),
             ),
           ),
@@ -586,7 +586,7 @@ class _ConfiguracionGoogleDriveScreenState extends State<ConfiguracionGoogleDriv
           Expanded(
             child: Text(
               texto,
-              style: const TextStyle(fontSize: 13),
+              style: const TextStyle(fontSize: 14),
             ),
           ),
         ],

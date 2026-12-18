@@ -154,7 +154,7 @@ class _ConfiguracionImpresionScreenState
         title: const Text('Configuración de Impresión'),
         actions: [
           if (!_isLoading)
-            IconButton(
+            IconButton(constraints: const BoxConstraints(minWidth: 48, minHeight: 48), 
               icon: _isSaving
                   ? const SizedBox(
                       width: 20,
@@ -228,7 +228,7 @@ class _ConfiguracionImpresionScreenState
                       title: Text('Usar impresora por defecto del sistema'),
                       subtitle: Text(
                         'Recomendado: usa la impresora configurada como predeterminada en Windows',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(fontSize: 14, color: Colors.grey),
                       ),
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -237,7 +237,7 @@ class _ConfiguracionImpresionScreenState
                       title: Text('Seleccionar impresora específica'),
                       subtitle: Text(
                         'Elige una impresora de la lista (útil si tienes múltiples impresoras)',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(fontSize: 14, color: Colors.grey),
                       ),
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -285,7 +285,7 @@ class _ConfiguracionImpresionScreenState
                         child: Text(
                           'Se usará la impresora predeterminada del sistema. Verifica en Windows cuál está configurada.',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 14,
                             color: Colors.blue.shade700,
                           ),
                         ),
@@ -328,7 +328,7 @@ class _ConfiguracionImpresionScreenState
             const SizedBox(height: 8),
             const Text(
               'Selecciona qué documentos deseas imprimir automáticamente al cerrar una sesión:',
-              style: TextStyle(color: Colors.grey, fontSize: 13),
+              style: TextStyle(color: Colors.grey, fontSize: 14),
             ),
             const SizedBox(height: 16),
             _buildDocumentoCheckbox(
