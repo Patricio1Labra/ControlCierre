@@ -85,4 +85,3 @@ PENDIENTES.md                Backlog de mejoras no críticas pendientes
 ## Notas
 
 - Los datos de cierre y los logs se guardan en la carpeta de Documentos del usuario, no dentro del repositorio.
-- `PENDIENTES.md` contiene el listado de mejoras de seguridad, UI y mantenibilidad pendientes.
