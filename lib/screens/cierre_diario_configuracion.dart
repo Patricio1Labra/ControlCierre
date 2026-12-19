@@ -448,12 +448,13 @@ extension _CierreDiarioConfiguracion on _CierreDiarioScreenState {
                           IconButton(constraints: const BoxConstraints(minWidth: 48, minHeight: 48), 
                             icon: const Icon(Icons.folder_open),
                             onPressed: () async {
-                              String? selectedDirectory =
-                                  await FilePicker.getDirectoryPath();
+                              final selectedDirectory =
+                                  await FilePicker.pickDirectory();
 
                               if (selectedDirectory != null) {
                                 setStateDialog(() {
-                                  rutaGuardadoLocal = selectedDirectory;
+                                  rutaGuardadoLocal =
+                                      selectedDirectory.toFilePath();
                                 });
                               }
                             },
@@ -484,12 +485,13 @@ extension _CierreDiarioConfiguracion on _CierreDiarioScreenState {
                           IconButton(constraints: const BoxConstraints(minWidth: 48, minHeight: 48), 
                             icon: const Icon(Icons.folder_open),
                             onPressed: () async {
-                              String? selectedDirectory =
-                                  await FilePicker.getDirectoryPath();
+                              final selectedDirectory =
+                                  await FilePicker.pickDirectory();
 
                               if (selectedDirectory != null) {
                                 setStateDialog(() {
-                                  rutaGuardadoServidor = selectedDirectory;
+                                  rutaGuardadoServidor =
+                                      selectedDirectory.toFilePath();
                                 });
                               }
                             },

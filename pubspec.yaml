@@ -4,7 +4,8 @@ publish_to: 'none'
 version: 1.0.9+10
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
@@ -20,7 +21,7 @@ dependencies:
 
   # Generación de PDF
   pdf: ^3.11.1
-  printing: ^5.13.2
+  printing: ^6.0.0
 
   # Formateo de fechas y números
   intl: ^0.20.2
@@ -29,7 +30,7 @@ dependencies:
   share_plus: ^13.3.0
 
   # Selección de archivos y carpetas
-  file_picker: ^12.2.0
+  file_picker: ^13.6.3
 
   # Almacenamiento de preferencias
   shared_preferences: ^2.3.3
@@ -45,7 +46,7 @@ dependencies:
   archive: ^4.0.9
 
   # UI, Google Drive y servicios de plataforma
-  googleapis: ^17.0.0
+  googleapis: ^19.0.0
   googleapis_auth: ^2.3.3
   material_ui: ^1.14.0
   cupertino_ui: ^1.1.8
