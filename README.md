@@ -64,7 +64,7 @@ La configuración se guarda localmente:
 
 ### Actualización automática
 
-La app consulta `https://api.github.com/repos/Patricio1Labra/ControlCierre/releases/latest` y descarga el asset `.zip` de Windows del release. La versión actual se define en `UpdateService.currentVersion` y debe coincidir con `pubspec.yaml`.
+La app consulta `https://api.github.com/repos/Patricio1Labra/ControlCierre/releases/latest` y descarga el asset `.zip` de Windows del release. La versión actual sale de `pubspec.yaml` (vía `package_info_plus`), y el build de Windows también toma de ahí la versión del `.exe`; `scripts/release.ps1` sube esa versión automáticamente si el tag ya existe.
 
 ## Estructura del proyecto
 
