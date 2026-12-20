@@ -115,6 +115,17 @@ if ($bumped) {
     }
 }
 
+# Verificar C++ ATL (lo requiere flutter_secure_storage_windows; si falta: LNK1104 atls.lib)
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $hasAtl = & $vswhere -products * -latest -requires Microsoft.VisualStudio.Component.VC.ATL -property installationPath
+    if (-not $hasAtl) {
+        $vsPath = & $vswhere -products * -latest -property installationPath
+        $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+        Fail "Falta el componente 'C++ ATL for latest v143 build tools'. Instalar con: `"$installer`" modify --installPath `"$vsPath`" --add Microsoft.VisualStudio.Component.VC.ATL --quiet --norestart"
+    }
+}
+
 # 1. Build de release
 Write-Host ""
 Write-Host "Buildando Flutter Windows release..." -ForegroundColor Yellow
