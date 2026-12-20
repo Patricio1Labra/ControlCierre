@@ -126,6 +126,10 @@ if (Test-Path $vswhere) {
     }
 }
 
+# Cerrar instancias abiertas para que el linker pueda sobrescribir el .exe (LNK1104)
+Get-Process control_cierre -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+
 # 1. Build de release
 Write-Host ""
 Write-Host "Buildando Flutter Windows release..." -ForegroundColor Yellow
