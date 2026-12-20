@@ -133,10 +133,29 @@ if (-not (Test-Path $buildDir)) {
 }
 Write-Host "Build completado." -ForegroundColor Green
 
+# 1.5 Copiar el runtime VC++ junto al .exe (deployment app-local) para que el
+# ZIP funcione en equipos sin Visual Studio / VC++ Redistributable instalado.
+$crtPaths = @(
+    "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT",
+    "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT"
+)
+$crtDir = Get-ChildItem -Path $crtPaths -Directory -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if ($crtDir) {
+    Copy-Item -Path (Join-Path $crtDir.FullName "*.dll") -Destination $buildDir -Force
+    Write-Host "Runtime VC++ incluido desde: $($crtDir.FullName)" -ForegroundColor Green
+} else {
+    Write-Host "ADVERTENCIA: no se encontro el runtime VC++ (VC\Redist\MSVC). Los equipos destino necesitaran el Visual C++ Redistributable x64." -ForegroundColor Yellow
+}
+
 # 2. Crear ZIP con el contenido del build (sin el propio ZIP)
 $zipName = "control_cierre_windows_$version.zip"
 $zipPath = Join-Path $repoRoot "build\$zipName"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+
+# Eliminar ZIPs viejos dentro del build para no empaquetarlos de nuevo
+Get-ChildItem -Path $buildDir -Filter "*.zip" -File -Recurse -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Host "Creando ZIP: $zipName..." -ForegroundColor Yellow
 Compress-Archive -Path (Join-Path $buildDir "*") -DestinationPath $zipPath -CompressionLevel Optimal -Force

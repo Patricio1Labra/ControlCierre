@@ -40,6 +40,16 @@ flutter build windows --release
 
 El ejecutable queda en `build/windows/x64/runner/Release/`.
 
+Para publicar el ZIP de release: `.\scripts\release.ps1` (crea tag, release y ZIP). El script copia el runtime VC++ (`vcruntime140*.dll`, `msvcp140*.dll`) junto al ejecutable, así el ZIP corre en equipos sin Visual Studio ni VC++ Redistributable.
+
+Requisitos de la PC de build:
+- Visual Studio 2022 con el workload **Desarrollo para escritorio con C++** (incluye MSVC, Windows SDK, CMake).
+- Componente **C++ ATL for latest v143 build tools** (lo requiere `flutter_secure_storage_windows`, que incluye `<atlstr.h>`; sin ATL falla la compilación).
+
+Requisitos de los equipos de uso:
+- Windows 10/11 x64.
+- Nada más si usan el ZIP generado por `scripts/release.ps1`. Si se copia solo la carpeta de `flutter build windows --release`, hay que instalar el **Microsoft Visual C++ 2015-2022 Redistributable (x64)** (`winget install Microsoft.VCRedist.2015+.x64`) o faltarán `vcruntime140.dll`/`msvcp140.dll`.
+
 ## Pruebas y análisis
 
 ```bash
